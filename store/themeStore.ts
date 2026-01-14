@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { mmkvStorage } from './storage';
+import { storage } from './storage';
 
 export type ThemeMode = 'light' | 'dark' | 'oled';
 export type FontFamily = 'system' | 'serif' | 'monospace';
@@ -26,7 +26,7 @@ export const useThemeStore = create<PreferencesState>()(
         }),
         {
             name: 'preferences-storage',
-            storage: createJSONStorage(() => mmkvStorage),
+            storage: createJSONStorage(() => storage),
         }
     )
 );

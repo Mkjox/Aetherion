@@ -1,34 +1,15 @@
-import { MMKV } from 'react-native-mmkv';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StateStorage } from 'zustand/middleware';
 
-// Initialize MMKV with a specific ID, with fallback for development/failures
-let storageInstance: MMKV;
-
-try {
-    storageInstance = new MMKV({
-        id: 'reader-app-storage',
-    });
-} catch (e) {
-    console.error('Failed to initialize MMKV, falling back to dummy storage:', e);
-    // Fallback for environments where MMKV JSI bindings might not be available
-    storageInstance = {
-        set: () => { },
-        getString: () => null,
-        delete: () => { },
-    } as unknown as MMKV;
-}
-
-export const storage = storageInstance;
-
-export const mmkvStorage: StateStorage = {
+export const storage: StateStorage = {
     setItem: (name, value) => {
-        return storage.set(name, value);
+        return AsyncStorage.setItem(name, value);
     },
-    getItem: (name) => {
-        const value = storage.getString(name);
+    getItem: async (name) => {
+        const value = await AsyncStorage.getItem(name);
         return value ?? null;
     },
     removeItem: (name) => {
-        return storage.delete(name);
+        return AsyncStorage.removeItem(name);
     },
 };

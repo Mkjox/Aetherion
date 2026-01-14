@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware'; // Fixed import: 'zustand/middleware' exports persist and createJSONStorage
-import { mmkvStorage } from './storage';
+import { storage } from './storage';
 
 export interface Book {
     id: string;
@@ -36,7 +36,7 @@ export const useBookStore = create<BookState>()(
         }),
         {
             name: 'book-storage',
-            storage: createJSONStorage(() => mmkvStorage),
+            storage: createJSONStorage(() => storage),
         }
     )
 );
