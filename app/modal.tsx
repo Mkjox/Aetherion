@@ -4,7 +4,7 @@ import { Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native
 import { FontFamily, ThemeMode, useThemeStore } from '../store/themeStore';
 
 export default function ModalScreen() {
-  const { mode, fontSize, fontFamily, setMode, setFontSize, setFontFamily } = useThemeStore();
+  const { mode, fontSize, fontFamily, pdfNightMode, setMode, setFontSize, setFontFamily, setPdfNightMode } = useThemeStore();
   const isLight = mode === 'light';
 
   const themes: { label: string; value: ThemeMode }[] = [
@@ -20,14 +20,14 @@ export default function ModalScreen() {
   ];
 
   return (
-    <View className={`flex-1 ${isLight ? 'bg-gray-50' : 'bg-gray-900'}`}>
+    <View className={`flex-1 ${isLight ? 'bg-gray-50' : 'bg-[#0a0a0a]'}`}>
       <StatusBar style={Platform.OS === 'ios' ? 'light' : 'auto'} />
       <ScrollView className="flex-1 px-4" showsVerticalScrollIndicator={false}>
 
         {/* Theme Section */}
         <View className="mt-8 mb-8">
           <Text className="text-sm font-semibold uppercase tracking-wider mb-4 text-gray-500">Appearance</Text>
-          <View className={`flex-row p-1 rounded-xl ${isLight ? 'bg-gray-200' : 'bg-black/50'}`}>
+          <View className={`flex-row p-1 rounded-xl ${isLight ? 'bg-gray-200' : 'bg-white/5'}`}>
             {themes.map((theme) => (
               <TouchableOpacity
                 key={theme.value}
@@ -42,7 +42,48 @@ export default function ModalScreen() {
           </View>
         </View>
 
-        {/* Typography Section */}
+        {/* PDF Settings Section */}
+        <View className="mb-8">
+            <Text className="text-sm font-semibold uppercase tracking-wider mb-4 text-gray-500">PDF Reader</Text>
+            <TouchableOpacity 
+                activeOpacity={0.7}
+                onPress={() => setPdfNightMode(!pdfNightMode)}
+                className={`flex-row items-center justify-between p-4 rounded-2xl ${isLight ? 'bg-white shadow-sm' : 'bg-white/5'}`}
+            >
+                <View className="flex-row items-center">
+                    <View className={`p-2.5 rounded-xl mr-3 ${pdfNightMode ? 'bg-indigo-600' : (isLight ? 'bg-gray-100' : 'bg-gray-800')}`}>
+                        <IconSymbol name="moon.fill" size={20} color={pdfNightMode ? '#fff' : (isLight ? '#4B5563' : '#9CA3AF')} />
+                    </View>
+                    <View>
+                        <Text className={`text-base font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>Night Mode (Invert)</Text>
+                        <Text className="text-[11px] font-medium text-gray-500">Easier on eyes in dark rooms</Text>
+                    </View>
+                </View>
+                <View className={`w-12 h-6.5 rounded-full px-1 justify-center ${pdfNightMode ? 'bg-indigo-600 items-end' : 'bg-gray-300 items-start'}`}>
+                    <View className="w-4.5 h-4.5 rounded-full bg-white shadow-sm" />
+                </View>
+            </TouchableOpacity>
+        </View>
+
+        {/* Reading Overlay Section */}
+        <View className="mb-8">
+            <Text className="text-sm font-semibold uppercase tracking-wider mb-4 text-gray-500">Eye Comfort</Text>
+            <View className={`p-1 rounded-xl flex-row ${isLight ? 'bg-gray-200' : 'bg-white/5'}`}>
+                {(['none', 'sepia', 'dim'] as const).map((modeOption) => (
+                    <TouchableOpacity
+                        key={modeOption}
+                        onPress={() => useThemeStore.getState().setOverlayMode(modeOption)}
+                        className={`flex-1 py-3 px-2 rounded-lg items-center justify-center ${useThemeStore.getState().overlayMode === modeOption ? (isLight ? 'bg-white shadow-sm' : 'bg-gray-800 shadow-sm') : ''}`}
+                    >
+                        <Text className={`font-bold text-xs uppercase ${useThemeStore.getState().overlayMode === modeOption ? (isLight ? 'text-black' : 'text-white') : 'text-gray-500'}`}>
+                            {modeOption === 'none' ? 'Normal' : modeOption}
+                        </Text>
+                    </TouchableOpacity>
+                ))}
+            </View>
+        </View>
+
+        {/* Typography Section (existing) */}
         <View className="mb-8">
           <Text className="text-sm font-semibold uppercase tracking-wider mb-4 text-gray-500">Typography</Text>
 
@@ -71,7 +112,7 @@ export default function ModalScreen() {
               <Text className={`text-sm ${isLight ? 'text-gray-500' : 'text-gray-400'}`}>{fontSize}px</Text>
             </View>
 
-            <View className={`flex-row items-center p-4 rounded-xl ${isLight ? 'bg-white' : 'bg-black/50'}`}>
+            <View className={`flex-row items-center p-4 rounded-xl ${isLight ? 'bg-white shadow-sm' : 'bg-white/5'}`}>
               <TouchableOpacity
                 onPress={() => setFontSize(Math.max(12, fontSize - 2))}
                 className={`p-2 rounded-full ${isLight ? 'bg-gray-100' : 'bg-gray-800'}`}
