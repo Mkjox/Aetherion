@@ -1,6 +1,7 @@
 import { EPUBViewer } from '@/components/EPUBViewer';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useKeepAwake } from 'expo-keep-awake';
+import { useLocalSearchParams, router } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StatusBar, Text, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
 import Pdf from 'react-native-pdf';
@@ -9,8 +10,8 @@ import { useBookStore } from '../../store/bookStore';
 import { useThemeStore } from '../../store/themeStore';
 
 export default function ReaderScreen() {
+    useKeepAwake();
     const { id } = useLocalSearchParams<{ id: string }>();
-    const router = useRouter();
     const { mode, fontSize, fontFamily, overlayMode } = useThemeStore();
     const getBook = useBookStore(state => state.getBook);
     const updateBookProgress = useBookStore(state => state.updateBookProgress);

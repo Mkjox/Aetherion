@@ -20,7 +20,8 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.mkjox.Reader"
+      "package": "com.mkjox.Reader",
+      "permissions": ["WAKE_LOCK"]
     },
     "web": {
       "output": "static",

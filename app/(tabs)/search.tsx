@@ -1,7 +1,7 @@
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Book, useBookStore } from '@/store/bookStore';
 import { useThemeStore } from '@/store/themeStore';
-import { useRouter } from 'expo-router';
+import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Dimensions, FlatList, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,7 +24,6 @@ const getBookColor = (id: string) => {
 };
 
 export default function SearchScreen() {
-    const router = useRouter();
     const { mode } = useThemeStore();
     const { books } = useBookStore();
     const [searchQuery, setSearchQuery] = useState('');

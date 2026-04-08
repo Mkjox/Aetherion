@@ -1,11 +1,12 @@
+import { BookOptionsSheet } from '@/components/BookOptionsSheet';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Book, useBookStore } from '@/store/bookStore';
 import { useThemeStore } from '@/store/themeStore';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useRouter } from 'expo-router';
+import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, Dimensions, FlatList, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Dimensions, FlatList, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
@@ -34,11 +35,14 @@ const getBookColor = (id: string) => {
 };
 
 export default function LibraryScreen() {
-  const router = useRouter();
   const { mode } = useThemeStore();
   const { books, addBook, removeBook, updateBookTags } = useBookStore();
   const [isImporting, setIsImporting] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string>('All');
+
+  // Sheet State
+  const [optionsBook, setOptionsBook] = useState<Book | null>(null);
+  const [isOptionsVisible, setIsOptionsVisible] = useState(false);
 
   // Derive unique tags from all books
   const allTags = useMemo(() => {
@@ -48,8 +52,8 @@ export default function LibraryScreen() {
     });
     // Ensure "Reading" and "Finished" are always there as defaults if books exist
     if (books.length > 0) {
-        tags.add('Reading');
-        tags.add('Finished');
+      tags.add('Reading');
+      tags.add('Finished');
     }
     return ['All', ...Array.from(tags).sort()];
   }, [books]);
@@ -71,7 +75,7 @@ export default function LibraryScreen() {
       if (result.canceled) return;
 
       const file = result.assets[0];
-      
+
       // Check for duplicates before copying
       if (books.some(b => b.name === file.name.replace(/\.[^/.]+$/, "") && b.size === file.size)) {
         Alert.alert('Duplicate', 'This book is already in your library.');
@@ -111,32 +115,39 @@ export default function LibraryScreen() {
   };
 
   const handleBookOptions = (book: Book) => {
+    setOptionsBook(book);
+    setIsOptionsVisible(true);
+  };
+
+  const handleToggleFinished = () => {
+    if (!optionsBook) return;
+    const currentTags = optionsBook.tags || [];
+    if (currentTags.includes('Finished')) {
+      updateBookTags(optionsBook.id, currentTags.filter(t => t !== 'Finished').concat('Reading'));
+    } else {
+      updateBookTags(optionsBook.id, currentTags.filter(t => t !== 'Reading').concat('Finished'));
+    }
+    setIsOptionsVisible(false);
+  };
+
+  const handleDeleteBook = async () => {
+    if (!optionsBook) return;
     Alert.alert(
-      book.name,
-      'What would you like to do?',
+      'Delete Book',
+      `Are you sure you want to delete "${optionsBook.name}"? This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { 
-            text: book.tags?.includes('Finished') ? 'Mark as Unfinished' : 'Mark as Finished',
-            onPress: () => {
-                const currentTags = book.tags || [];
-                if (currentTags.includes('Finished')) {
-                    updateBookTags(book.id, currentTags.filter(t => t !== 'Finished').concat('Reading'));
-                } else {
-                    updateBookTags(book.id, currentTags.filter(t => t !== 'Reading').concat('Finished'));
-                }
-            }
-        },
-        { 
-          text: 'Delete Book', 
+        {
+          text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             try {
-              const fileInfo = await FileSystem.getInfoAsync(book.uri);
+              const fileInfo = await FileSystem.getInfoAsync(optionsBook.uri);
               if (fileInfo.exists) {
-                await FileSystem.deleteAsync(book.uri, { idempotent: true });
+                await FileSystem.deleteAsync(optionsBook.uri, { idempotent: true });
               }
-              removeBook(book.id);
+              removeBook(optionsBook.id);
+              setIsOptionsVisible(false);
             } catch (err) {
               console.error('Error deleting book:', err);
               Alert.alert('Error', 'Failed to delete the book file.');
@@ -156,8 +167,7 @@ export default function LibraryScreen() {
         onPress={() => router.push(`/reader/${item.id}`)}
         onLongPress={() => handleBookOptions(item)}
         activeOpacity={0.7}
-        className="mb-8"
-        style={{ width: ITEM_WIDTH }}
+        style={{ width: ITEM_WIDTH, marginBottom: GAP * 2 }}
       >
         <View
           style={{
@@ -175,9 +185,9 @@ export default function LibraryScreen() {
           {/* Subtle patterns for premium feel */}
           <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.1)' }} />
           <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '40%', backgroundColor: secondaryColor, opacity: 0.6 }} />
-          
+
           <Text className="text-6xl font-serif text-white opacity-90 font-black">{item.name.charAt(0).toUpperCase()}</Text>
-          
+
           {/* Progress bar */}
           {progress > 0 && (
             <View className="absolute bottom-0 left-0 right-0 h-2 bg-black/20">
@@ -222,23 +232,48 @@ export default function LibraryScreen() {
 
         {/* Category Bar */}
         <View className="mb-6 -mx-4">
-            <ScrollView 
-                horizontal 
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
-            >
-                {allTags.map(tag => (
-                    <TouchableOpacity
-                        key={tag}
-                        onPress={() => setSelectedTag(tag)}
-                        className={`px-5 py-2.5 rounded-2xl border ${selectedTag === tag ? (isLight ? 'bg-black border-black' : 'bg-white border-white') : (isLight ? 'bg-white border-gray-200 shadow-sm' : 'bg-white/5 border-transparent')}`}
-                    >
-                        <Text className={`font-bold text-sm ${selectedTag === tag ? (isLight ? 'text-white' : 'text-black') : (isLight ? 'text-gray-600' : 'text-gray-400')}`}>
-                            {tag}
-                        </Text>
-                    </TouchableOpacity>
-                ))}
-            </ScrollView>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}
+          >
+            {allTags.map(tag => {
+              const isActive = selectedTag === tag;
+              return (
+                <Pressable
+                  key={tag}
+                  onPress={() => setSelectedTag(tag)}
+                  style={{
+                    paddingHorizontal: 20,
+                    paddingVertical: 10,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    backgroundColor: isActive
+                      ? (isLight ? '#000' : '#fff')
+                      : (isLight ? '#fff' : 'rgba(255,255,255,0.05)'),
+                    borderColor: isActive
+                      ? (isLight ? '#000' : '#fff')
+                      : (isLight ? '#e5e7eb' : 'transparent'),
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 1 },
+                    shadowOpacity: isLight && !isActive ? 0.05 : 0,
+                    shadowRadius: 2,
+                    elevation: isLight && !isActive ? 1 : 0,
+                  }}
+                >
+                  <Text style={{
+                    fontWeight: 'bold',
+                    fontSize: 14,
+                    color: isActive
+                      ? (isLight ? '#fff' : '#000')
+                      : (isLight ? '#4b5563' : '#9ca3af')
+                  }}>
+                    {tag}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         <FlatList
@@ -262,6 +297,23 @@ export default function LibraryScreen() {
           )}
         />
       </View>
+
+      <BookOptionsSheet
+        book={optionsBook}
+        isVisible={isOptionsVisible}
+        onClose={() => setIsOptionsVisible(false)}
+        onToggleFinished={handleToggleFinished}
+        onDelete={handleDeleteBook}
+        onRead={() => {
+          setIsOptionsVisible(false);
+          if (optionsBook) router.push(`/reader/${optionsBook.id}`);
+        }}
+        onManageTags={() => {
+          setIsOptionsVisible(false);
+          // Future feature: tag management
+          Alert.alert('Coming Soon', 'Tag management will be available in a future update.');
+        }}
+      />
     </SafeAreaView>
   );
 }

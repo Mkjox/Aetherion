@@ -8,6 +8,7 @@ import { useColorScheme } from 'nativewind';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
 import '../global.css';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useThemeStore } from '../store/themeStore';
 
@@ -54,14 +55,16 @@ export default function RootLayout() {
   const navigationTheme = mode === 'light' ? DefaultTheme : DarkTheme;
 
   return (
-    <ThemeProvider value={navigationTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="reader/[id]" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Settings' }} />
-        <Stack.Screen name="+not-found" />
-      </Stack>
-      <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
-    </ThemeProvider>
+    <SafeAreaProvider>
+        <ThemeProvider value={navigationTheme}>
+        <Stack>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="reader/[id]" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+            <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Settings' }} />
+            <Stack.Screen name="+not-found" />
+        </Stack>
+        <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
+        </ThemeProvider>
+    </SafeAreaProvider>
   );
 }
