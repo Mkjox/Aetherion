@@ -1,12 +1,14 @@
 import { BookOptionsSheet } from '@/components/BookOptionsSheet';
+import { ScannedFile, ScanResultsSheet } from '@/components/ScanResultsSheet';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Book, useBookStore } from '@/store/bookStore';
 import { useThemeStore } from '@/store/themeStore';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
-import { Alert, Dimensions, FlatList, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Alert, Dimensions, FlatList, PermissionsAndroid, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import ReactNativeBlobUtil from 'react-native-blob-util';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
@@ -34,6 +36,122 @@ const getBookColor = (id: string) => {
   return colors[index];
 };
 
+// Directories to scan on Android
+const SCAN_DIRECTORIES = [
+  '/storage/emulated/0/Download',
+  '/storage/emulated/0/Downloads',
+  '/storage/emulated/0/Documents',
+  '/storage/emulated/0/DCIM',
+  '/storage/emulated/0/Telegram',
+  '/storage/emulated/0/WhatsApp',
+  '/storage/emulated/0/Android/data',
+  '/storage/emulated/0/Books',
+  '/storage/emulated/0/',
+];
+
+async function requestStoragePermission(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+
+  try {
+    const sdkInt = Platform.Version;
+
+    if (typeof sdkInt === 'number' && sdkInt >= 33) {
+      // Android 13+: no READ_EXTERNAL_STORAGE needed for media,
+      // but for PDFs (non-media files) we still try
+      // First check if we already have permission
+      const granted = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE
+      );
+      if (granted) return true;
+
+      const result = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE,
+        {
+          title: 'Storage Permission',
+          message: 'Aetherion needs access to your storage to scan for PDF files.',
+          buttonPositive: 'Allow',
+          buttonNegative: 'Deny',
+        }
+      );
+      // On Android 13+ this might be auto-denied, but we'll still try to scan
+      return true;
+    } else {
+      // Android 12 and below
+      const granted = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE,
+        {
+          title: 'Storage Permission',
+          message: 'Aetherion needs access to your storage to scan for PDF files.',
+          buttonPositive: 'Allow',
+          buttonNegative: 'Deny',
+        }
+      );
+      return granted === PermissionsAndroid.RESULTS.GRANTED;
+    }
+  } catch (err) {
+    console.error('Permission error:', err);
+    return false;
+  }
+}
+
+async function scanDirectoryForPDFs(
+  dirPath: string,
+  results: ScannedFile[],
+  visited: Set<string>,
+  onProgress: (msg: string) => void,
+  maxDepth: number = 5,
+  currentDepth: number = 0
+): Promise<void> {
+  if (currentDepth > maxDepth) return;
+  if (visited.has(dirPath)) return;
+  visited.add(dirPath);
+
+  try {
+    const isDir = await ReactNativeBlobUtil.fs.isDir(dirPath);
+    if (!isDir) return;
+
+    const items = await ReactNativeBlobUtil.fs.ls(dirPath);
+
+    for (const item of items) {
+      // Skip hidden folders, node_modules, cache, etc.
+      if (item.startsWith('.') || item === 'node_modules' || item === 'cache' || item === 'Cache') {
+        continue;
+      }
+
+      const fullPath = `${dirPath}/${item}`;
+
+      try {
+        const itemIsDir = await ReactNativeBlobUtil.fs.isDir(fullPath);
+
+        if (itemIsDir) {
+          // Don't recurse into Android/data too deeply
+          if (fullPath.includes('Android/data') && currentDepth > 2) continue;
+          await scanDirectoryForPDFs(fullPath, results, visited, onProgress, maxDepth, currentDepth + 1);
+        } else if (item.toLowerCase().endsWith('.pdf')) {
+          const stat = await ReactNativeBlobUtil.fs.stat(fullPath);
+          const folderParts = dirPath.split('/');
+          const folderName = folderParts[folderParts.length - 1] || 'Root';
+
+          // Show progress with folder being scanned
+          onProgress(`Scanning: ${folderName}`);
+
+          results.push({
+            path: fullPath,
+            name: item,
+            size: parseInt(stat.size as any, 10) || 0,
+            folder: folderName,
+            folderPath: dirPath,
+          });
+        }
+      } catch {
+        // Skip files/dirs we can't access
+      }
+    }
+  } catch {
+    // Skip directories we can't read
+  }
+}
+
 export default function LibraryScreen() {
   const { mode } = useThemeStore();
   const { books, addBook, removeBook, updateBookTags } = useBookStore();
@@ -43,6 +161,12 @@ export default function LibraryScreen() {
   // Sheet State
   const [optionsBook, setOptionsBook] = useState<Book | null>(null);
   const [isOptionsVisible, setIsOptionsVisible] = useState(false);
+
+  // Scan State
+  const [isScanVisible, setIsScanVisible] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scannedFiles, setScannedFiles] = useState<ScannedFile[]>([]);
+  const [scanProgress, setScanProgress] = useState('Preparing...');
 
   // Derive unique tags from all books
   const allTags = useMemo(() => {
@@ -62,6 +186,10 @@ export default function LibraryScreen() {
     if (selectedTag === 'All') return books;
     return books.filter(book => book.tags?.includes(selectedTag));
   }, [books, selectedTag]);
+
+  const alreadyImportedNames = useMemo(() => {
+    return new Set(books.map(b => b.name));
+  }, [books]);
 
   const pickDocument = async () => {
     if (isImporting) return;
@@ -113,6 +241,102 @@ export default function LibraryScreen() {
       setIsImporting(false);
     }
   };
+
+  const startScan = async () => {
+    const hasPermission = await requestStoragePermission();
+    if (!hasPermission) {
+      Alert.alert(
+        'Permission Required',
+        'Storage permission is needed to scan for PDFs. Please grant it in Settings.',
+      );
+      return;
+    }
+
+    setScannedFiles([]);
+    setScanProgress('Preparing...');
+    setIsScanning(true);
+    setIsScanVisible(true);
+
+    // Run scan in a non-blocking way
+    setTimeout(async () => {
+      const results: ScannedFile[] = [];
+      const visited = new Set<string>();
+
+      // Deduplicate scan directories (e.g. /storage/emulated/0/ contains Downloads, etc.)
+      // Scan specific dirs first, then the root
+      for (const dir of SCAN_DIRECTORIES) {
+        try {
+          const exists = await ReactNativeBlobUtil.fs.isDir(dir);
+          if (exists) {
+            const folderName = dir.split('/').filter(Boolean).pop() || dir;
+            setScanProgress(`Scanning: ${folderName}`);
+            await scanDirectoryForPDFs(dir, results, visited, (msg) => {
+              setScanProgress(msg);
+              // Periodically update the results to show live progress
+              setScannedFiles([...results]);
+            });
+          }
+        } catch {
+          // Skip inaccessible directories
+        }
+      }
+
+      // Deduplicate by file path
+      const uniqueResults = Array.from(
+        new Map(results.map((f) => [f.path, f])).values()
+      );
+
+      setScannedFiles(uniqueResults);
+      setIsScanning(false);
+      setScanProgress(`Found ${uniqueResults.length} PDFs`);
+    }, 100);
+  };
+
+  const handleImportScanned = useCallback(async (files: ScannedFile[]) => {
+    const booksDir = `${FileSystem.documentDirectory}books/`;
+
+    const dirInfo = await FileSystem.getInfoAsync(booksDir);
+    if (!dirInfo.exists) {
+      await FileSystem.makeDirectoryAsync(booksDir, { intermediates: true });
+    }
+
+    let imported = 0;
+    for (const file of files) {
+      try {
+        const nameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
+        // Double-check it's not already imported
+        if (books.some(b => b.name === nameWithoutExt && b.size === file.size)) {
+          continue;
+        }
+
+        const timestamp = Date.now() + imported; // Ensure unique IDs
+        const destFileName = `${timestamp}-${file.name}`;
+        const destPath = `${booksDir}${destFileName}`;
+
+        // Copy from the original location to our app's books directory
+        await ReactNativeBlobUtil.fs.cp(file.path, destPath.replace('file://', ''));
+
+        addBook({
+          id: timestamp.toString(),
+          uri: destPath,
+          name: nameWithoutExt,
+          type: 'pdf',
+          size: file.size,
+          tags: ['Reading'],
+        });
+
+        imported++;
+      } catch (err) {
+        console.error(`Error importing ${file.name}:`, err);
+      }
+    }
+
+    setIsScanVisible(false);
+
+    if (imported > 0) {
+      Alert.alert('Import Complete', `Successfully imported ${imported} PDF${imported !== 1 ? 's' : ''} to your library.`);
+    }
+  }, [books, addBook]);
 
   const handleBookOptions = (book: Book) => {
     setOptionsBook(book);
@@ -221,13 +445,26 @@ export default function LibraryScreen() {
           <Text className={`text-4xl font-black tracking-tighter ${isLight ? 'text-gray-900' : 'text-white'}`}>
             Library
           </Text>
-          <TouchableOpacity
-            onPress={pickDocument}
-            disabled={isImporting}
-            className={`w-12 h-12 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
-          >
-            <IconSymbol name="plus" size={24} color={isLight ? '#000' : '#fff'} />
-          </TouchableOpacity>
+          <View className="flex-row" style={{ gap: 10 }}>
+            {/* Scan Button */}
+            <TouchableOpacity
+              onPress={startScan}
+              disabled={isScanning}
+              className={`w-12 h-12 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
+              style={isScanning ? { opacity: 0.5 } : undefined}
+            >
+              <IconSymbol name="doc.text.magnifyingglass" size={22} color={isLight ? '#6366f1' : '#a5b4fc'} />
+            </TouchableOpacity>
+
+            {/* Add Button */}
+            <TouchableOpacity
+              onPress={pickDocument}
+              disabled={isImporting}
+              className={`w-12 h-12 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
+            >
+              <IconSymbol name="plus" size={24} color={isLight ? '#000' : '#fff'} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Category Bar */}
@@ -313,6 +550,19 @@ export default function LibraryScreen() {
           // Future feature: tag management
           Alert.alert('Coming Soon', 'Tag management will be available in a future update.');
         }}
+      />
+
+      <ScanResultsSheet
+        isVisible={isScanVisible}
+        isScanning={isScanning}
+        scannedFiles={scannedFiles}
+        scanProgress={scanProgress}
+        onClose={() => {
+          setIsScanVisible(false);
+          setIsScanning(false);
+        }}
+        onImportSelected={handleImportScanned}
+        alreadyImportedNames={alreadyImportedNames}
       />
     </SafeAreaView>
   );

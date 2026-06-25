@@ -41,3 +41,5 @@ app-example
 # generated native folders
 /ios
 /android
+create-apk.ps1
+debug-all.ps1

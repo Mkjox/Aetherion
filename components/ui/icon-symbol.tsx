@@ -25,7 +25,15 @@ const MAPPING = {
   'minus': 'remove',
   'gear': 'settings',
   'book': 'menu-book',
+  'book.closed': 'book',
   'magnifyingglass': 'search',
+  'folder': 'folder',
+  'doc.text.magnifyingglass': 'document-scanner',
+  'checkmark.circle.fill': 'check-circle',
+  'xmark': 'close',
+  'chevron.down': 'expand-more',
+  'chevron.up': 'expand-less',
+  'square.and.arrow.down': 'file-download',
 } as IconMapping;
 
 /**
