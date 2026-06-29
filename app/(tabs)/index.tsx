@@ -377,12 +377,12 @@ export default function LibraryScreen() {
   const handleDeleteBook = async () => {
     if (!optionsBook) return;
     Alert.alert(
-      'Delete Book',
-      `Are you sure you want to delete "${optionsBook.name}"? This cannot be undone.`,
+      'Remove from Library',
+      `Are you sure you want to remove "${optionsBook.name}" from your library?\n\n(The original file on your phone will not be deleted.)`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: 'Remove',
           style: 'destructive',
           onPress: async () => {
             try {

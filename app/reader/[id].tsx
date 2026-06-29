@@ -12,7 +12,7 @@ import { useThemeStore } from '../../store/themeStore';
 export default function ReaderScreen() {
     useKeepAwake();
     const { id } = useLocalSearchParams<{ id: string }>();
-    const { mode, fontSize, fontFamily, overlayMode } = useThemeStore();
+    const { mode, fontSize, fontFamily, overlayMode, pdfNightMode } = useThemeStore();
     const getBook = useBookStore(state => state.getBook);
     const updateBookProgress = useBookStore(state => state.updateBookProgress);
 
@@ -124,7 +124,15 @@ export default function ReaderScreen() {
             )}
 
             {/* Content Area */}
-            <View className="flex-1 w-full h-full">
+            <View className="flex-1 w-full h-full relative">
+                {/* Night Mode Overlay for PDF since true invert is not natively supported */}
+                {book.type === 'pdf' && pdfNightMode && (
+                    <View 
+                        pointerEvents="none" 
+                        className="absolute inset-0 z-20 bg-black/50" 
+                    />
+                )}
+                
                 {book.type === 'pdf' ? (
                     <>
                         {isLoading && (
@@ -163,6 +171,7 @@ export default function ReaderScreen() {
                                 }}
                                 onTotalPages={(total) => setTotalPages(total)}
                                 fontSize={fontSize}
+                                fontFamily={fontFamily}
                                 theme={mode === 'dark' || mode === 'oled' ? 'dark' : (overlayMode === 'sepia' ? 'sepia' : 'light')}
                             />
                         </View>

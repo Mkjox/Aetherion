@@ -18,6 +18,7 @@ export const EPUBViewer = ({
     onLocationChange, 
     onTotalPages,
     fontSize = 16,
+    fontFamily = 'system',
     theme = 'light'
 }: EPUBViewerProps) => {
     const webViewRef = useRef<WebView>(null);
@@ -54,6 +55,7 @@ export const EPUBViewer = ({
                     window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'onLoad' }));
                     updateTheme("${theme}");
                     updateFontSize(${fontSize});
+                    updateFontFamily("${fontFamily}");
                 });
 
                 rendition.on("relocated", function(location) {
@@ -90,6 +92,17 @@ export const EPUBViewer = ({
                 rendition.themes.fontSize(size + "px");
             }
 
+            function updateFontFamily(family) {
+                var fontMap = {
+                    'system': 'sans-serif',
+                    'serif': 'serif',
+                    'monospace': 'monospace'
+                };
+                var actualFont = fontMap[family] || family;
+                rendition.themes.font(actualFont);
+                document.body.style.fontFamily = actualFont;
+            }
+
             function nextPage() { rendition.next(); }
             function prevPage() { rendition.prev(); }
 
@@ -101,6 +114,7 @@ export const EPUBViewer = ({
                 if (data.type === 'prev') prevPage();
                 if (data.type === 'updateTheme') updateTheme(data.theme);
                 if (data.type === 'updateFontSize') updateFontSize(data.size);
+                if (data.type === 'updateFontFamily') updateFontFamily(data.family);
             });
         </script>
     </body>
@@ -130,7 +144,6 @@ export const EPUBViewer = ({
         return () => clearTimeout(timer);
     }, [uri]);
 
-    // Forward props updates to WebView
     useEffect(() => {
         webViewRef.current?.postMessage(JSON.stringify({ type: 'updateTheme', theme }));
     }, [theme]);
@@ -138,6 +151,10 @@ export const EPUBViewer = ({
     useEffect(() => {
         webViewRef.current?.postMessage(JSON.stringify({ type: 'updateFontSize', size: fontSize }));
     }, [fontSize]);
+
+    useEffect(() => {
+        webViewRef.current?.postMessage(JSON.stringify({ type: 'updateFontFamily', family: fontFamily }));
+    }, [fontFamily]);
 
     return (
         <View style={styles.container}>

@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'nativewind';
 import { useEffect } from 'react';
+import { Text as RNText } from 'react-native';
 import 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import '../global.css';
@@ -16,7 +17,7 @@ import { useThemeStore } from '../store/themeStore';
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const { mode } = useThemeStore();
+  const { mode, fontFamily } = useThemeStore();
   const { setColorScheme } = useColorScheme();
   const [loaded] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
@@ -35,6 +36,19 @@ export default function RootLayout() {
     const scheme = mode === 'light' ? 'light' : 'dark';
     setColorScheme(scheme);
   }, [mode, setColorScheme]);
+
+  // Sync font family globally via defaultProps
+  useEffect(() => {
+    const customFont = fontFamily === 'monospace' ? 'monospace' : fontFamily === 'serif' ? 'serif' : 'System';
+    const TextWithProps = RNText as any;
+    if (!TextWithProps.defaultProps) {
+      TextWithProps.defaultProps = {};
+    }
+    TextWithProps.defaultProps.style = { 
+      ...(TextWithProps.defaultProps.style || {}),
+      fontFamily: customFont 
+    };
+  }, [fontFamily]);
 
   // Unlock orientation programmatically
   useEffect(() => {

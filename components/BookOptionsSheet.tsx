@@ -114,7 +114,7 @@ export const BookOptionsSheet = ({
                         <View style={[styles.divider, { backgroundColor: isLight ? '#f3f4f6' : '#333' }]} />
                         
                         <ActionItem 
-                            label="Delete from Device" 
+                            label="Remove from Library" 
                             icon="minus" 
                             onPress={onDelete} 
                             isLight={isLight} 
