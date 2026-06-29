@@ -3,8 +3,10 @@ import { ScannedFile, ScanResultsSheet } from '@/components/ScanResultsSheet';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Book, useBookStore } from '@/store/bookStore';
 import { useThemeStore } from '@/store/themeStore';
+import Constants from 'expo-constants';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
 import { router } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Dimensions, FlatList, PermissionsAndroid, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
@@ -41,7 +43,7 @@ const SCAN_DIRECTORIES = [
   '/storage/emulated/0/Download',
   '/storage/emulated/0/Downloads',
   '/storage/emulated/0/Documents',
-  '/storage/emulated/0/DCIM',
+  // '/storage/emulated/0/DCIM',
   '/storage/emulated/0/Telegram',
   '/storage/emulated/0/WhatsApp',
   '/storage/emulated/0/Android/data',
@@ -55,33 +57,51 @@ async function requestStoragePermission(): Promise<boolean> {
   try {
     const sdkInt = Platform.Version;
 
-    if (typeof sdkInt === 'number' && sdkInt >= 33) {
-      // Android 13+: no READ_EXTERNAL_STORAGE needed for media,
-      // but for PDFs (non-media files) we still try
-      // First check if we already have permission
-      const granted = await PermissionsAndroid.check(
-        PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE
-      );
-      if (granted) return true;
+    if (typeof sdkInt === 'number' && sdkInt >= 30) {
+      // Android 11+ requires MANAGE_EXTERNAL_STORAGE for non-media files
+      // Test if we already have All Files Access by trying to write a file to the root of external storage
+      try {
+        const testPath = '/storage/emulated/0/.readence_test';
+        await ReactNativeBlobUtil.fs.writeFile(testPath, 'test', 'utf8');
+        await ReactNativeBlobUtil.fs.unlink(testPath);
+        return true; // We have permission!
+      } catch (e) {
+        // Permission denied, we need to prompt the user
+      }
 
-      const result = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE,
-        {
-          title: 'Storage Permission',
-          message: 'Aetherion needs access to your storage to scan for PDF files.',
-          buttonPositive: 'Allow',
-          buttonNegative: 'Deny',
-        }
-      );
-      // On Android 13+ this might be auto-denied, but we'll still try to scan
-      return true;
+      return new Promise((resolve) => {
+        Alert.alert(
+          'All Files Access Required',
+          'Readence needs "All Files Access" to scan for PDFs on your device. Please enable it in the next screen, then tap Scan again.',
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            {
+              text: 'Open Settings',
+              onPress: async () => {
+                try {
+                  const pkg = Constants.expoConfig?.android?.package || 'com.mkjox.readence';
+                  await IntentLauncher.startActivityAsync(
+                    'android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION',
+                    { data: `package:${pkg}` }
+                  );
+                } catch (e) {
+                  try {
+                    await IntentLauncher.startActivityAsync('android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION');
+                  } catch (err) { }
+                }
+                resolve(false); // Return false so scan doesn't start while in settings
+              }
+            }
+          ]
+        );
+      });
     } else {
-      // Android 12 and below
+      // Android 10 and below
       const granted = await PermissionsAndroid.request(
         PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE,
         {
           title: 'Storage Permission',
-          message: 'Aetherion needs access to your storage to scan for PDF files.',
+          message: 'Readence needs access to your storage to scan for PDF files.',
           buttonPositive: 'Allow',
           buttonNegative: 'Deny',
         }
