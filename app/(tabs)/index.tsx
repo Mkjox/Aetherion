@@ -182,6 +182,10 @@ export default function LibraryScreen() {
   const [optionsBook, setOptionsBook] = useState<Book | null>(null);
   const [isOptionsVisible, setIsOptionsVisible] = useState(false);
 
+  // Multi-select State
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
   // Scan State
   const [isScanVisible, setIsScanVisible] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
@@ -402,14 +406,75 @@ export default function LibraryScreen() {
     );
   };
 
+  const toggleSelectMode = () => {
+    if (isSelectMode) {
+      setSelectedIds(new Set());
+    }
+    setIsSelectMode(!isSelectMode);
+  };
+
+  const toggleBookSelection = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteSelected = async () => {
+    if (selectedIds.size === 0) return;
+    Alert.alert(
+      'Remove Selected',
+      `Are you sure you want to remove ${selectedIds.size} book${selectedIds.size !== 1 ? 's' : ''} from your library?\n\n(Original files on your phone will not be deleted.)`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            for (const id of selectedIds) {
+              const bookToDelete = books.find(b => b.id === id);
+              if (bookToDelete) {
+                try {
+                  const fileInfo = await FileSystem.getInfoAsync(bookToDelete.uri);
+                  if (fileInfo.exists) {
+                    await FileSystem.deleteAsync(bookToDelete.uri, { idempotent: true });
+                  }
+                } catch (err) {
+                  console.error('Error deleting book file:', err);
+                }
+                removeBook(id);
+              }
+            }
+            setSelectedIds(new Set());
+            setIsSelectMode(false);
+          }
+        }
+      ]
+    );
+  };
+
   const renderBook = ({ item }: { item: Book }) => {
     const [primaryColor, secondaryColor] = getBookColor(item.id);
     const progress = item.totalPageCount ? (item.lastReadPosition || 1) / item.totalPageCount : 0;
+    const isSelected = selectedIds.has(item.id);
 
     return (
       <TouchableOpacity
-        onPress={() => router.push(`/reader/${item.id}`)}
-        onLongPress={() => handleBookOptions(item)}
+        onPress={() => {
+          if (isSelectMode) {
+            toggleBookSelection(item.id);
+          } else {
+            router.push(`/reader/${item.id}`);
+          }
+        }}
+        onLongPress={() => {
+          if (!isSelectMode) handleBookOptions(item);
+        }}
         activeOpacity={0.7}
         style={{ width: ITEM_WIDTH, marginBottom: GAP * 2 }}
       >
@@ -422,7 +487,9 @@ export default function LibraryScreen() {
             justifyContent: 'center',
             alignItems: 'center',
             overflow: 'hidden',
-            position: 'relative'
+            position: 'relative',
+            borderWidth: isSelected ? 3 : 0,
+            borderColor: isSelected ? '#3B82F6' : 'transparent',
           }}
           className="shadow-xl"
         >
@@ -443,6 +510,29 @@ export default function LibraryScreen() {
           <View className="absolute top-3 right-3 px-2 py-1 rounded-md bg-black/20">
             <Text className="text-[10px] font-bold text-white uppercase">{item.type}</Text>
           </View>
+
+          {/* Selection checkmark */}
+          {isSelectMode && (
+            <View
+              style={{
+                position: 'absolute',
+                top: 10,
+                left: 10,
+                width: 28,
+                height: 28,
+                borderRadius: 14,
+                backgroundColor: isSelected ? '#3B82F6' : 'rgba(0,0,0,0.35)',
+                borderWidth: 2,
+                borderColor: isSelected ? '#3B82F6' : 'rgba(255,255,255,0.6)',
+                justifyContent: 'center',
+                alignItems: 'center',
+              }}
+            >
+              {isSelected && (
+                <IconSymbol name="checkmark" size={16} color="#fff" />
+              )}
+            </View>
+          )}
         </View>
 
         <Text className={`font-bold text-base leading-tight mb-1 ${mode === 'light' ? 'text-gray-900' : 'text-gray-100'}`} numberOfLines={2}>
@@ -463,27 +553,49 @@ export default function LibraryScreen() {
         {/* Header */}
         <View className="flex-row justify-between items-center py-6">
           <Text className={`text-4xl font-black tracking-tighter ${isLight ? 'text-gray-900' : 'text-white'}`}>
-            Library
+            {isSelectMode ? `${selectedIds.size} Selected` : 'Library'}
           </Text>
           <View className="flex-row" style={{ gap: 10 }}>
-            {/* Scan Button */}
+            {/* Select Mode Toggle */}
             <TouchableOpacity
-              onPress={startScan}
-              disabled={isScanning}
-              className={`w-12 h-12 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
-              style={isScanning ? { opacity: 0.5 } : undefined}
+              onPress={toggleSelectMode}
+              className={`w-12 h-12 rounded-2xl justify-center items-center ${isSelectMode ? 'bg-blue-500' : (isLight ? 'bg-white shadow-sm' : 'bg-white/10')}`}
             >
-              <IconSymbol name="doc.text.magnifyingglass" size={22} color={isLight ? '#6366f1' : '#a5b4fc'} />
+              <IconSymbol name="checkmark.circle" size={22} color={isSelectMode ? '#fff' : (isLight ? '#6366f1' : '#a5b4fc')} />
             </TouchableOpacity>
 
+            {/* Delete Selected Button (visible when items selected) */}
+            {isSelectMode && selectedIds.size > 0 && (
+              <TouchableOpacity
+                onPress={handleDeleteSelected}
+                className="w-12 h-12 rounded-2xl justify-center items-center bg-red-500"
+              >
+                <IconSymbol name="trash" size={22} color="#fff" />
+              </TouchableOpacity>
+            )}
+
+            {/* Scan Button */}
+            {!isSelectMode && (
+              <TouchableOpacity
+                onPress={startScan}
+                disabled={isScanning}
+                className={`w-12 h-12 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
+                style={isScanning ? { opacity: 0.5 } : undefined}
+              >
+                <IconSymbol name="doc.text.magnifyingglass" size={22} color={isLight ? '#6366f1' : '#a5b4fc'} />
+              </TouchableOpacity>
+            )}
+
             {/* Add Button */}
-            <TouchableOpacity
-              onPress={pickDocument}
-              disabled={isImporting}
-              className={`w-12 h-12 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
-            >
-              <IconSymbol name="plus" size={24} color={isLight ? '#000' : '#fff'} />
-            </TouchableOpacity>
+            {!isSelectMode && (
+              <TouchableOpacity
+                onPress={pickDocument}
+                disabled={isImporting}
+                className={`w-12 h-12 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
+              >
+                <IconSymbol name="plus" size={24} color={isLight ? '#000' : '#fff'} />
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 

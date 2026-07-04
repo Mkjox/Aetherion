@@ -1,7 +1,7 @@
-import { EPUBViewer } from '@/components/EPUBViewer';
+import { EPUBViewer, type EPUBViewerHandle } from '@/components/EPUBViewer';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useLocalSearchParams, router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StatusBar, Text, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
 import Pdf from 'react-native-pdf';
@@ -20,6 +20,9 @@ export default function ReaderScreen() {
     const [isLoading, setIsLoading] = useState(true);
     const [totalPages, setTotalPages] = useState<number | null>(null);
     const [currentPage, setCurrentPage] = useState<number>(1);
+    const epubViewerRef = useRef<EPUBViewerHandle>(null);
+    const touchStartX = useRef<number | null>(null);
+    const totalPagesRef = useRef<number | null>(null);
     
     const book = getBook(id);
     const isLight = mode === 'light';
@@ -28,18 +31,20 @@ export default function ReaderScreen() {
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const onProgressChange = useCallback((page: number, numPages: number, cfi?: string) => {
         if (!book?.id) return;
-        
-        setCurrentPage(page);
-        if (numPages !== totalPages) setTotalPages(numPages);
+
+        const stableTotal = numPages > 0 ? numPages : totalPagesRef.current ?? 1;
+        totalPagesRef.current = stableTotal;
+        setTotalPages(stableTotal);
+        setCurrentPage(Math.max(1, Math.min(stableTotal, page)));
 
         if (timerRef.current) {
             clearTimeout(timerRef.current);
         }
 
         timerRef.current = setTimeout(() => {
-            updateBookProgress(book.id, page, numPages, cfi);
-        }, 1000); 
-    }, [book?.id, updateBookProgress, totalPages]);
+            updateBookProgress(book.id, Math.max(1, Math.min(stableTotal, page)), stableTotal, cfi);
+        }, 1000);
+    }, [book?.id, updateBookProgress]);
 
     const pdfSource = useMemo(() => ({
         uri: book?.uri,
@@ -50,6 +55,23 @@ export default function ReaderScreen() {
         flex: 1,
         backgroundColor: isLight ? '#f3f4f6' : '#171717',
     }), [isLight]);
+
+    const handleTouchStart = useCallback((event: any) => {
+        touchStartX.current = event.nativeEvent.locationX;
+    }, []);
+
+    const handleTouchEnd = useCallback((event: any) => {
+        if (touchStartX.current === null) return;
+        const deltaX = event.nativeEvent.locationX - touchStartX.current;
+        if (Math.abs(deltaX) > 60) {
+            if (deltaX < 0) {
+                epubViewerRef.current?.nextPage();
+            } else {
+                epubViewerRef.current?.prevPage();
+            }
+        }
+        touchStartX.current = null;
+    }, []);
 
     if (!book) {
         return (
@@ -160,20 +182,45 @@ export default function ReaderScreen() {
                     </>
                 ) : (
                     <TouchableWithoutFeedback onPress={() => setShowHeader(prev => !prev)}>
-                        <View className="flex-1">
-                            <EPUBViewer 
+                        <View
+                            className="flex-1"
+                            onTouchStart={handleTouchStart}
+                            onTouchEnd={handleTouchEnd}
+                        >
+                            <EPUBViewer
+                                ref={epubViewerRef}
                                 uri={book.uri}
                                 initialLocation={book.lastReadCfi}
-                                onLocationChange={(cfi, progress) => {
-                                    // Map progress percentage to a mock page number for simple tracking
-                                    const mockPage = Math.max(1, Math.floor(progress * (totalPages || 100)));
-                                    onProgressChange(mockPage, totalPages || 100, cfi);
+                                onLocationChange={(cfi, progress, page, total) => {
+                                    const resolvedTotal = total || totalPagesRef.current || 1;
+                                    const resolvedPage = page || 1;
+                                    onProgressChange(resolvedPage, resolvedTotal, cfi);
                                 }}
-                                onTotalPages={(total) => setTotalPages(total)}
+                                onTotalPages={(total) => {
+                                    totalPagesRef.current = total;
+                                    setTotalPages(total);
+                                }}
                                 fontSize={fontSize}
                                 fontFamily={fontFamily}
                                 theme={mode === 'dark' || mode === 'oled' ? 'dark' : (overlayMode === 'sepia' ? 'sepia' : 'light')}
                             />
+
+                            <View pointerEvents="box-none" className="absolute inset-0 z-20">
+                                <TouchableOpacity
+                                    onPress={() => epubViewerRef.current?.prevPage()}
+                                    className={`absolute left-3 top-1/2 rounded-full p-3 ${isLight ? 'bg-white/80' : 'bg-black/70'}`}
+                                    style={{ transform: [{ translateY: -20 }] }}
+                                >
+                                    <IconSymbol name="chevron.left" size={22} color={isLight ? '#111827' : '#ffffff'} />
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => epubViewerRef.current?.nextPage()}
+                                    className={`absolute right-3 top-1/2 rounded-full p-3 ${isLight ? 'bg-white/80' : 'bg-black/70'}`}
+                                    style={{ transform: [{ translateY: -20 }] }}
+                                >
+                                    <IconSymbol name="chevron.right" size={22} color={isLight ? '#111827' : '#ffffff'} />
+                                </TouchableOpacity>
+                            </View>
                         </View>
                     </TouchableWithoutFeedback>
                 )}

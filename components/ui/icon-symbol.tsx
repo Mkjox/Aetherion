@@ -35,6 +35,9 @@ const MAPPING = {
   'chevron.up': 'expand-less',
   'square.and.arrow.down': 'file-download',
   'moon.fill': 'dark-mode',
+  'checkmark.circle': 'check-circle-outline',
+  'checkmark': 'check',
+  'trash': 'delete',
 } as IconMapping;
 
 /**
