@@ -1,50 +1,24 @@
-# Welcome to your Expo app 👋
+# Aetherion
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Aetherion is a React Native reading app built with Expo for managing and reading PDF and EPUB books on mobile devices.
 
-## Get started
+## What it does
 
-1. Install dependencies
+- Import books from your device storage or pick files directly from the system picker
+- Scan local storage for PDF files and import them into the app library
+- Read PDFs and EPUBs in a dedicated reader experience
+- Track reading progress and resume books from where you left off
+- Organize books with tags such as Reading and Finished
+- Switch between light and dark reading experiences and adjust PDF display settings
 
-   ```bash
-   npm install
-   ```
+## Notes
 
-2. Start the app
+- On Android, granting storage access can improve PDF scanning and importing from device folders.
+- The app stores imported books locally within the app’s document directory for a smoother reading experience.
+- The app is completely local: books, reading progress, and settings are kept on the device and are not synced to a cloud service.
 
-   ```bash
-   npx expo start
-   ```
+## Project highlights
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- Built with Expo Router and React Native
+- Uses Zustand for local app state
+- Includes a custom EPUB viewer and PDF reader experience
