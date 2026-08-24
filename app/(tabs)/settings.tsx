@@ -5,6 +5,7 @@ import { FontFamily, ThemeMode, useThemeStore } from '../../store/themeStore';
 
 export default function SettingsScreen() {
     const { mode, fontSize, fontFamily, setMode, setFontSize, setFontFamily } = useThemeStore();
+    const isOLED = mode === 'oled';
 
     const themes: { label: string; value: ThemeMode }[] = [
         { label: 'Light', value: 'light' },
@@ -21,7 +22,7 @@ export default function SettingsScreen() {
     const isLight = mode === 'light';
 
     return (
-        <SafeAreaView className={`flex-1 px-4 ${isLight ? 'bg-gray-50' : 'bg-black'}`}>
+        <SafeAreaView className={`flex-1 px-4 ${isLight ? 'bg-gray-50' : isOLED ? 'bg-black' : 'bg-black'}`}>
             <ScrollView showsVerticalScrollIndicator={false}>
                 <Text className={`text-4xl font-bold mt-8 mb-8 ${isLight ? 'text-gray-900' : 'text-white'}`}>
                     Settings
@@ -32,7 +33,7 @@ export default function SettingsScreen() {
                         Appearance
                     </Text>
 
-                    <View className={`flex-row p-1 rounded-xl ${isLight ? 'bg-gray-200' : 'bg-gray-900'}`}>
+                    <View className={`flex-row p-1 rounded-xl ${isLight ? 'bg-gray-200' : isOLED ? 'bg-gray-950' : 'bg-gray-900'}`}>
                         {themes.map(t => (
                             <TouchableOpacity
                                 key={t.value}
@@ -40,7 +41,9 @@ export default function SettingsScreen() {
                                 className={`flex-1 py-3 rounded-lg items-center ${mode === t.value
                                         ? isLight
                                             ? 'bg-white'
-                                            : 'bg-gray-800'
+                                            : isOLED
+                                                ? 'bg-gray-900'
+                                                : 'bg-gray-800'
                                         : ''
                                     }`}
                             >
@@ -110,7 +113,7 @@ export default function SettingsScreen() {
                             </Text>
                         </View>
 
-                        <View className={`flex-row items-center p-4 rounded-xl ${isLight ? 'bg-white' : 'bg-gray-900'}`}>
+                        <View className={`flex-row items-center p-4 rounded-xl ${isLight ? 'bg-white' : isOLED ? 'bg-gray-950' : 'bg-gray-900'}`}>
                             <TouchableOpacity
                                 onPress={() => setFontSize(Math.max(12, fontSize - 2))}
                                 className={`p-2 rounded-full ${isLight ? 'bg-gray-100' : 'bg-gray-800'}`}
@@ -150,7 +153,7 @@ export default function SettingsScreen() {
                         About
                     </Text>
 
-                    <View className={`p-4 rounded-xl items-center ${isLight ? 'bg-white' : 'bg-gray-900'}`}>
+                    <View className={`p-4 rounded-xl items-center ${isLight ? 'bg-white' : isOLED ? 'bg-gray-950' : 'bg-gray-900'}`}>
                         <IconSymbol name="book" size={32} color={isLight ? '#000' : '#fff'} />
                         <Text className={`text-lg font-bold mt-2 ${isLight ? 'text-gray-900' : 'text-white'}`}>
                             Reader App

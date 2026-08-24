@@ -2,8 +2,8 @@ import { EPUBViewer, type EPUBViewerHandle } from '@/components/EPUBViewer';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useKeepAwake } from 'expo-keep-awake';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StatusBar, Text, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, StatusBar, Text, TouchableOpacity, View } from 'react-native';
 import Pdf from 'react-native-pdf';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBookStore } from '../../store/bookStore';
@@ -21,20 +21,35 @@ export default function ReaderScreen() {
     const [totalPages, setTotalPages] = useState<number | null>(null);
     const [currentPage, setCurrentPage] = useState<number>(1);
     const epubViewerRef = useRef<EPUBViewerHandle>(null);
+    const navigationLockRef = useRef<boolean>(false);
+    const lockTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const PAGE_TURN_COOLDOWN_MS = 400;
+    const queuedActionRef = useRef<'next' | 'prev' | null>(null);
     const touchStartX = useRef<number | null>(null);
+    const touchStartY = useRef<number | null>(null);
     const totalPagesRef = useRef<number | null>(null);
+    const pageIndicatorVisibleRef = useRef<boolean>(false);
+    const pageIndicatorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const [pageIndicatorVisible, setPageIndicatorVisible] = useState(false);
+    const hasMeaningfulPageCount = (totalPages ?? 0) > 1;
     
     const book = getBook(id);
     const isLight = mode === 'light';
+    const isOLED = mode === 'oled';
 
     // Debounce progress updates
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const onProgressChange = useCallback((page: number, numPages: number, cfi?: string) => {
         if (!book?.id) return;
+        const previousTotal = totalPagesRef.current ?? null;
+        // do not reduce a previously-known meaningful total back to 1
+        const stableTotal = numPages > 1 ? numPages : (previousTotal && previousTotal > 1 ? previousTotal : 1);
 
-        const stableTotal = numPages > 0 ? numPages : totalPagesRef.current ?? 1;
-        totalPagesRef.current = stableTotal;
-        setTotalPages(stableTotal);
+        // only update if changed
+        if (stableTotal !== previousTotal) {
+            totalPagesRef.current = stableTotal;
+            setTotalPages(stableTotal);
+        }
         setCurrentPage(Math.max(1, Math.min(stableTotal, page)));
 
         if (timerRef.current) {
@@ -44,7 +59,25 @@ export default function ReaderScreen() {
         timerRef.current = setTimeout(() => {
             updateBookProgress(book.id, Math.max(1, Math.min(stableTotal, page)), stableTotal, cfi);
         }, 1000);
+        // show page indicator briefly
+        pageIndicatorVisibleRef.current = true;
+        setPageIndicatorVisible(true);
+        if (pageIndicatorTimerRef.current) clearTimeout(pageIndicatorTimerRef.current);
+        pageIndicatorTimerRef.current = setTimeout(() => {
+            pageIndicatorVisibleRef.current = false;
+            setPageIndicatorVisible(false);
+        }, 2000);
     }, [book?.id, updateBookProgress]);
+
+    // cleanup timers on unmount
+    useEffect(() => {
+        return () => {
+            if (timerRef.current) clearTimeout(timerRef.current);
+            if (pageIndicatorTimerRef.current) clearTimeout(pageIndicatorTimerRef.current);
+            navigationLockRef.current = false;
+            if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
+        };
+    }, []);
 
     const pdfSource = useMemo(() => ({
         uri: book?.uri,
@@ -53,24 +86,55 @@ export default function ReaderScreen() {
 
     const pdfStyle = useMemo(() => ({
         flex: 1,
-        backgroundColor: isLight ? '#f3f4f6' : '#171717',
-    }), [isLight]);
+        backgroundColor: isLight ? '#f3f4f6' : (isOLED ? '#000000' : '#171717'),
+    }), [isLight, isOLED]);
 
     const handleTouchStart = useCallback((event: any) => {
         touchStartX.current = event.nativeEvent.locationX;
+        touchStartY.current = event.nativeEvent.locationY;
     }, []);
 
     const handleTouchEnd = useCallback((event: any) => {
-        if (touchStartX.current === null) return;
+        if (touchStartX.current === null || touchStartY.current === null) return;
+
         const deltaX = event.nativeEvent.locationX - touchStartX.current;
-        if (Math.abs(deltaX) > 60) {
-            if (deltaX < 0) {
-                epubViewerRef.current?.nextPage();
+        const deltaY = event.nativeEvent.locationY - touchStartY.current;
+        const isHorizontalSwipe = Math.abs(deltaX) > 60 && Math.abs(deltaX) > Math.abs(deltaY);
+
+        if (isHorizontalSwipe) {
+            // prevent flooding page turns; honor navigation lock
+            const action: 'next' | 'prev' = deltaX < 0 ? 'next' : 'prev';
+            if (!navigationLockRef.current) {
+                navigationLockRef.current = true;
+                queuedActionRef.current = null; // clear any previously queued action
+                if (action === 'next') {
+                    epubViewerRef.current?.nextPage();
+                } else {
+                    epubViewerRef.current?.prevPage();
+                }
+                // start cooldown timer to prevent rapid swipes
+                if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
+                lockTimeoutRef.current = setTimeout(() => {
+                    navigationLockRef.current = false;
+                    lockTimeoutRef.current = null;
+                    // if user queued another action while locked, attempt it now
+                    if (queuedActionRef.current) {
+                        const queued = queuedActionRef.current;
+                        queuedActionRef.current = null;
+                        navigationLockRef.current = true;
+                        if (queued === 'next') epubViewerRef.current?.nextPage(); else epubViewerRef.current?.prevPage();
+                        if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
+                        lockTimeoutRef.current = setTimeout(() => { navigationLockRef.current = false; lockTimeoutRef.current = null; }, PAGE_TURN_COOLDOWN_MS);
+                    }
+                }, PAGE_TURN_COOLDOWN_MS);
             } else {
-                epubViewerRef.current?.prevPage();
+                // if currently locked, queue the most recent intent
+                queuedActionRef.current = action;
             }
         }
+
         touchStartX.current = null;
+        touchStartY.current = null;
     }, []);
 
     if (!book) {
@@ -94,7 +158,7 @@ export default function ReaderScreen() {
             {/* Immersive Header */}
             {showHeader && (
                 <View
-                    className={`absolute top-0 left-0 right-0 z-20 pt-14 pb-4 px-6 flex-row items-center ${isLight ? 'bg-white/90 shadow-sm' : 'bg-black/95 border-b border-gray-900'}`}
+                    className={`absolute top-0 left-0 right-0 z-20 pt-14 pb-4 px-6 flex-row items-center ${isLight ? 'bg-white/90 shadow-sm' : (isOLED ? 'bg-black border-b border-gray-900' : 'bg-black/95 border-b border-gray-900')}`}
                 >
                     <TouchableOpacity
                         onPress={() => router.back()}
@@ -119,17 +183,7 @@ export default function ReaderScreen() {
                 </View>
             )}
 
-            {/* Page Indicator Overlay */}
-            {totalPages && (
-                <View 
-                    style={{ bottom: 30, alignSelf: 'center' }}
-                    className={`absolute z-20 px-4 py-2 rounded-full ${isLight ? 'bg-white/80 shadow-md' : 'bg-gray-900/80 shadow-lg border border-gray-800'}`}
-                >
-                    <Text className={`text-xs font-bold tracking-tight ${isLight ? 'text-gray-900' : 'text-gray-100'}`}>
-                        {currentPage} <Text className="text-gray-500 font-medium">/ {totalPages}</Text>
-                    </Text>
-                </View>
-            )}
+            {/* Page Indicator Overlay disabled */}
 
             {/* Reading Comfort Overlays */}
             {overlayMode === 'sepia' && (
@@ -172,8 +226,8 @@ export default function ReaderScreen() {
                             }}
                             onPageChanged={(page, numPages) => onProgressChange(page, numPages)}
                             onPageSingleTap={() => setShowHeader(prev => !prev)}
-                            enablePaging={false}
-                            horizontal={false}
+                            enablePaging={true}
+                            horizontal={true}
                             spacing={mode === 'oled' ? 4 : 12}
                             fitPolicy={0}
                             trustAllCerts={false}
@@ -181,48 +235,85 @@ export default function ReaderScreen() {
                         />
                     </>
                 ) : (
-                    <TouchableWithoutFeedback onPress={() => setShowHeader(prev => !prev)}>
-                        <View
-                            className="flex-1"
-                            onTouchStart={handleTouchStart}
-                            onTouchEnd={handleTouchEnd}
-                        >
-                            <EPUBViewer
-                                ref={epubViewerRef}
-                                uri={book.uri}
-                                initialLocation={book.lastReadCfi}
-                                onLocationChange={(cfi, progress, page, total) => {
-                                    const resolvedTotal = total || totalPagesRef.current || 1;
-                                    const resolvedPage = page || 1;
+                    <View
+                        className="flex-1"
+                        style={{ paddingTop: showHeader ? 90 : 0 }}
+                        onTouchStart={handleTouchStart}
+                        onTouchEnd={handleTouchEnd}
+                    >
+                        <EPUBViewer
+                            ref={epubViewerRef}
+                            uri={book.uri}
+                            initialLocation={book.lastReadCfi}
+                            onLocationChange={(cfi, progress, page, total) => {
+                                const previousTotal = totalPagesRef.current ?? null;
+                                const resolvedTotal = (total && total > 1) ? total : (previousTotal && previousTotal > 1 ? previousTotal : (total && total > 0 ? total : null));
+                                const resolvedPage = page || 1;
+                                // clear navigation lock when we get an actual location update
+                                navigationLockRef.current = false;
+                                // if a swipe was queued while locked, perform it now
+                                if (queuedActionRef.current && !navigationLockRef.current) {
+                                    const queued = queuedActionRef.current;
+                                    queuedActionRef.current = null;
+                                    navigationLockRef.current = true;
+                                    if (queued === 'next') epubViewerRef.current?.nextPage(); else epubViewerRef.current?.prevPage();
+                                    if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
+                                    lockTimeoutRef.current = setTimeout(() => { navigationLockRef.current = false; lockTimeoutRef.current = null; }, PAGE_TURN_COOLDOWN_MS);
+                                }
+                                if (resolvedTotal) {
+                                    // ensure we persist meaningful totals
+                                    if (resolvedTotal !== previousTotal) {
+                                        totalPagesRef.current = resolvedTotal;
+                                        setTotalPages(resolvedTotal);
+                                    }
                                     onProgressChange(resolvedPage, resolvedTotal, cfi);
-                                }}
-                                onTotalPages={(total) => {
-                                    totalPagesRef.current = total;
-                                    setTotalPages(total);
-                                }}
-                                fontSize={fontSize}
-                                fontFamily={fontFamily}
-                                theme={mode === 'dark' || mode === 'oled' ? 'dark' : (overlayMode === 'sepia' ? 'sepia' : 'light')}
-                            />
-
-                            <View pointerEvents="box-none" className="absolute inset-0 z-20">
-                                <TouchableOpacity
-                                    onPress={() => epubViewerRef.current?.prevPage()}
-                                    className={`absolute left-3 top-1/2 rounded-full p-3 ${isLight ? 'bg-white/80' : 'bg-black/70'}`}
-                                    style={{ transform: [{ translateY: -20 }] }}
-                                >
-                                    <IconSymbol name="chevron.left" size={22} color={isLight ? '#111827' : '#ffffff'} />
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    onPress={() => epubViewerRef.current?.nextPage()}
-                                    className={`absolute right-3 top-1/2 rounded-full p-3 ${isLight ? 'bg-white/80' : 'bg-black/70'}`}
-                                    style={{ transform: [{ translateY: -20 }] }}
-                                >
-                                    <IconSymbol name="chevron.right" size={22} color={isLight ? '#111827' : '#ffffff'} />
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-                    </TouchableWithoutFeedback>
+                                } else {
+                                    // no meaningful total yet; still update page based on 1
+                                    onProgressChange(resolvedPage, 1, cfi);
+                                }
+                            }}
+                            onTotalPages={(total) => {
+                                const prev = totalPagesRef.current ?? null;
+                                if (total && total > 1) {
+                                    if (prev !== total) {
+                                        totalPagesRef.current = total;
+                                        setTotalPages(total);
+                                    }
+                                } else {
+                                    // ignore spurious total=1 if we previously had a meaningful total
+                                    if (!prev || prev <= 1) {
+                                        totalPagesRef.current = total || 1;
+                                        setTotalPages(total || 1);
+                                    }
+                                }
+                                // briefly show indicator when totals change
+                                pageIndicatorVisibleRef.current = true;
+                                setPageIndicatorVisible(true);
+                                if (pageIndicatorTimerRef.current) clearTimeout(pageIndicatorTimerRef.current);
+                                pageIndicatorTimerRef.current = setTimeout(() => {
+                                    pageIndicatorVisibleRef.current = false;
+                                    setPageIndicatorVisible(false);
+                                }, 2000);
+                            }}
+                            onNavigationTimeout={() => {
+                                // clear navigation lock and ask webview for status
+                                navigationLockRef.current = false;
+                                try { epubViewerRef.current?.requestStatus(); } catch {}
+                                // if a swipe was queued while locked, perform it now
+                                if (queuedActionRef.current && !navigationLockRef.current) {
+                                    const queued = queuedActionRef.current;
+                                    queuedActionRef.current = null;
+                                    navigationLockRef.current = true;
+                                    if (queued === 'next') epubViewerRef.current?.nextPage(); else epubViewerRef.current?.prevPage();
+                                    if (lockTimeoutRef.current) clearTimeout(lockTimeoutRef.current);
+                                    lockTimeoutRef.current = setTimeout(() => { navigationLockRef.current = false; lockTimeoutRef.current = null; }, PAGE_TURN_COOLDOWN_MS);
+                                }
+                            }}
+                            fontSize={fontSize}
+                            fontFamily={fontFamily}
+                            theme={mode === 'dark' ? 'dark' : (mode === 'oled' ? 'oled' : (overlayMode === 'sepia' ? 'sepia' : 'light'))}
+                        />
+                    </View>
                 )}
             </View>
         </View>

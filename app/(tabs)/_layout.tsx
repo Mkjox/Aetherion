@@ -7,6 +7,7 @@ import { useThemeStore } from '../../store/themeStore';
 export default function TabLayout() {
     const mode = useThemeStore(state => state.mode);
     const isLight = mode === 'light';
+    const isOLED = mode === 'oled';
 
     return (
         <Tabs
@@ -20,10 +21,12 @@ export default function TabLayout() {
                         position: 'absolute',
                         backgroundColor: isLight
                             ? 'rgba(0,0,0,0.8)'
-                            : 'rgba(255,255,255,0.8)'
+                            : isOLED
+                                ? '#000000'
+                                : 'rgba(255,255,255,0.8)'
                     },
                     default: {
-                        backgroundColor: isLight ? '#ffffff' : '#000000',
+                        backgroundColor: isLight ? '#ffffff' : isOLED ? '#000000' : '#111827',
                         borderTopColor: isLight ? '#1f2937' : '#e5e7eb',
                     },
                 }),

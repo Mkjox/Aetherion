@@ -7,6 +7,7 @@ import { jszipBundle } from './jszipBundle';
 export interface EPUBViewerHandle {
     nextPage: () => void;
     prevPage: () => void;
+    requestStatus: () => void;
 }
 
 interface EPUBViewerProps {
@@ -14,9 +15,10 @@ interface EPUBViewerProps {
     initialLocation?: string;
     onLocationChange?: (cfi: string, progress: number, page?: number, total?: number) => void;
     onTotalPages?: (total: number) => void;
+    onNavigationTimeout?: () => void;
     fontSize?: number;
     fontFamily?: string;
-    theme?: 'light' | 'dark' | 'sepia';
+    theme?: 'light' | 'dark' | 'oled' | 'sepia';
 }
 
 export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
@@ -24,13 +26,15 @@ export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
     initialLocation,
     onLocationChange,
     onTotalPages,
+    onNavigationTimeout,
     fontSize = 16,
     fontFamily = 'system',
-    theme = 'light'
+    theme = 'light',
 }: EPUBViewerProps, ref) => {
     const webViewRef = useRef<WebView>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [webViewReady, setWebViewReady] = useState(false);
+    const totalObservedRef = useRef<number | null>(null);
 
     const bridgeHtml = `
     <!DOCTYPE html>
@@ -122,6 +126,21 @@ export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
                 }));
             }
 
+            function reportStatus() {
+                try {
+                    var loc = rendition && rendition.currentLocation && rendition.currentLocation();
+                    var t = (book && book.locations && book.locations.length && book.locations.length()) || totalLocations || 1;
+                    if (loc && loc.start && loc.start.cfi) {
+                        reportLocation(loc);
+                    } else {
+                        // send best-effort status
+                        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'onTotalPages', total: t }));
+                    }
+                } catch (e) {
+                    try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'onTotalPages', total: totalLocations || 1 })); } catch (e) {}
+                }
+            }
+
             function init(epubPath, location) {
                 book = ePub(epubPath);
                 rendition = book.renderTo('viewer', {
@@ -166,8 +185,8 @@ export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
 
             function updateTheme(mode) {
                 if (!rendition || !rendition.themes) return;
-                var bg = mode === 'dark' ? '#1a1a1a' : (mode === 'sepia' ? '#f4ecd8' : '#ffffff');
-                var fg = mode === 'dark' ? '#eeeeee' : (mode === 'sepia' ? '#5b4636' : '#111111');
+                var bg = mode === 'dark' ? '#1a1a1a' : (mode === 'oled' ? '#000000' : (mode === 'sepia' ? '#f4ecd8' : '#ffffff'));
+                var fg = mode === 'dark' || mode === 'oled' ? '#eeeeee' : (mode === 'sepia' ? '#5b4636' : '#111111');
                 rendition.themes.register('custom', {
                     body: { 'background-color': bg, color: fg }
                 });
@@ -193,18 +212,28 @@ export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
             }
 
             function safeTurn(action) {
-                if (!rendition || isNavigating) return;
+                if (!rendition) return;
+                if (isNavigating) return;
+
                 isNavigating = true;
-                window.setTimeout(function() {
+                var navTimeout = setTimeout(function() {
                     if (isNavigating) {
                         isNavigating = false;
+                        try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'navigationTimeout' })); } catch (e) {}
                     }
-                }, 1500);
-                Promise.resolve(action()).catch(function(error) {
-                    window.ReactNativeWebView.postMessage(JSON.stringify({
-                        type: 'webviewPromiseRejection',
-                        reason: error && error.toString ? error.toString() : 'page turn failed'
-                    }));
+                }, 3000);
+
+                Promise.resolve(action()).then(function() {
+                    clearTimeout(navTimeout);
+                    isNavigating = false;
+                }).catch(function(error) {
+                    clearTimeout(navTimeout);
+                    try {
+                        window.ReactNativeWebView.postMessage(JSON.stringify({
+                            type: 'webviewPromiseRejection',
+                            reason: error && error.toString ? error.toString() : 'page turn failed'
+                        }));
+                    } catch (e) {}
                     isNavigating = false;
                 });
             }
@@ -221,6 +250,7 @@ export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
                     if (data.type === 'updateTheme') updateTheme(data.theme);
                     if (data.type === 'updateFontSize') updateFontSize(data.size);
                     if (data.type === 'updateFontFamily') updateFontFamily(data.family);
+                    if (data.type === 'requestStatus') reportStatus();
                 } catch (error) {
                     // ignore invalid message payload
                 }
@@ -238,7 +268,22 @@ export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
             const data = JSON.parse(event.nativeEvent.data);
             if (data.type === 'onLoad') setIsLoading(false);
             if (data.type === 'onLocationChange') onLocationChange?.(data.cfi, data.progress, data.page, data.total);
-            if (data.type === 'onTotalPages') onTotalPages?.(data.total);
+            if (data.type === 'onTotalPages') {
+                // Stabilize total pages: avoid dropping total unexpectedly by taking maximum seen
+                const incoming = typeof data.total === 'number' ? data.total : 1;
+                const prev = totalObservedRef.current && totalObservedRef.current > 1 ? totalObservedRef.current : null;
+                const next = prev && prev > 1 ? Math.max(prev, incoming) : incoming;
+                totalObservedRef.current = next;
+                onTotalPages?.(next);
+            }
+            if (data.type === 'navigationTimeout') {
+                // notify parent that navigation timed out
+                try { onNavigationTimeout?.(); } catch {}
+                // ask the webview to report its current status
+                try {
+                    webViewRef.current?.postMessage(JSON.stringify({ type: 'requestStatus' }));
+                } catch {}
+            }
             if (data.type === 'webviewReady') {
                 setWebViewReady(true);
                 return;
@@ -270,6 +315,10 @@ export const EPUBViewer = forwardRef<EPUBViewerHandle, EPUBViewerProps>(({
         prevPage: () => {
             if (!webViewReady) return;
             webViewRef.current?.postMessage(JSON.stringify({ type: 'prev' }));
+        },
+        requestStatus: () => {
+            if (!webViewReady) return;
+            webViewRef.current?.postMessage(JSON.stringify({ type: 'requestStatus' }));
         }
     }), [webViewReady]);
 
