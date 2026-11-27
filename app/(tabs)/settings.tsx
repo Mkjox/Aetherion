@@ -63,8 +63,11 @@ export default function SettingsScreen() {
                 </View>
 
                 <View className="mb-8">
-                    <Text className="text-sm font-semibold uppercase tracking-wider mb-4 text-gray-500">
+                    <Text className="text-sm font-semibold uppercase tracking-wider mb-1 text-gray-500">
                         Typography
+                    </Text>
+                    <Text className="text-xs mb-4 text-gray-500">
+                        Applies to EPUB books (PDFs use fixed page layouts)
                     </Text>
 
                     <View className="mb-6">
@@ -87,6 +90,14 @@ export default function SettingsScreen() {
                                         }`}
                                 >
                                     <Text
+                                        style={{
+                                            fontFamily:
+                                                f.value === 'monospace'
+                                                    ? 'monospace'
+                                                    : f.value === 'serif'
+                                                        ? 'serif'
+                                                        : undefined,
+                                        }}
                                         className={`font-medium ${fontFamily === f.value
                                                 ? isLight
                                                     ? 'text-white'
@@ -130,7 +141,7 @@ export default function SettingsScreen() {
                                                 ? 'monospace'
                                                 : fontFamily === 'serif'
                                                     ? 'serif'
-                                                    : 'System',
+                                                    : undefined,
                                     }}
                                     className={isLight ? 'text-black' : 'text-white'}
                                 >

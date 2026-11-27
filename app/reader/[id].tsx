@@ -12,13 +12,12 @@ import { useThemeStore } from '../../store/themeStore';
 
 export default function ReaderScreen() {
     const { id } = useLocalSearchParams<{ id: string }>();
-    const { mode, fontSize, fontFamily, overlayMode, pdfNightMode, setMode } = useThemeStore();
+    const { mode, fontSize, fontFamily, overlayMode, pdfNightMode, filterOpacity, pdfScaleMode, setMode, setFilterOpacity, setPdfScaleMode } = useThemeStore();
     const getBook = useBookStore(state => state.getBook);
     const updateBookProgress = useBookStore(state => state.updateBookProgress);
 
     const [showHeader, setShowHeader] = useState(true);
     const [showFilter, setShowFilter] = useState(false);
-    const [filterOpacity, setFilterOpacity] = useState<0 | 0.2 | 0.35 | 0.5>(0);
     const [isLoading, setIsLoading] = useState(true);
     const [totalPages, setTotalPages] = useState<number | null>(null);
     const [currentPage, setCurrentPage] = useState<number>(1);
@@ -110,6 +109,12 @@ export default function ReaderScreen() {
         }
     }, [mode, setMode]);
 
+    const cyclePdfScaleMode = useCallback(() => {
+        const order: ('auto' | 'width' | 'page')[] = ['auto', 'width', 'page'];
+        const nextIndex = (order.indexOf(pdfScaleMode) + 1) % order.length;
+        setPdfScaleMode(order[nextIndex]);
+    }, [pdfScaleMode, setPdfScaleMode]);
+
     // Reference a few variables to avoid "assigned but never used" compile errors
     useEffect(() => {
         void pdfNightMode;
@@ -187,13 +192,19 @@ export default function ReaderScreen() {
     }
 
     return (
-        <View className={`flex-1 ${isLight ? 'bg-gray-50' : 'bg-black'}`}>
+        <View className="flex-1" style={{ backgroundColor: isLight ? '#f9fafb' : '#000000' }}>
             <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} hidden={!showHeader} showHideTransition="slide" />
 
             {/* Immersive Header */}
             {showHeader && (
                 <View
-                    className={`absolute top-0 left-0 right-0 z-20 pt-14 pb-4 px-6 flex-row items-center justify-between ${isLight ? 'bg-white/90 shadow-sm' : (isOLED ? 'bg-black border-b border-gray-900' : 'bg-black/95 border-b border-gray-900')}`}
+                    className="absolute top-0 left-0 right-0 z-20 pt-14 pb-4 px-6 flex-row items-center justify-between"
+                    style={{
+                        backgroundColor: isLight ? 'rgba(255,255,255,0.9)' : (isOLED ? '#000000' : 'rgba(0,0,0,0.95)'),
+                        borderBottomWidth: isLight ? 0 : 1,
+                        borderBottomColor: '#111827',
+                        elevation: isLight ? 2 : 0,
+                    }}
                 >
                     <TouchableOpacity
                         onPress={() => router.back()}
@@ -203,6 +214,18 @@ export default function ReaderScreen() {
                     </TouchableOpacity>
 
                     <View className="flex-row items-center gap-2">
+                        {book?.type === 'pdf' && (
+                            <TouchableOpacity
+                                onPress={cyclePdfScaleMode}
+                                className={`px-3 py-2 rounded-full flex-row items-center gap-1 ${isLight ? 'bg-gray-100' : 'bg-gray-800'}`}
+                            >
+                                <IconSymbol name="aspectratio" size={16} color={isLight ? '#000' : '#fff'} />
+                                <Text className={`font-bold text-xs uppercase ${isLight ? 'text-black' : 'text-white'}`}>
+                                    {pdfScaleMode === 'auto' ? 'Auto' : pdfScaleMode === 'width' ? 'Width' : 'Page'}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+
                         <TouchableOpacity
                             onPress={() => {
                                 try {
@@ -272,15 +295,18 @@ export default function ReaderScreen() {
             {/* Main reader container */}
             <View
                 className="flex-1"
-                style={{ paddingTop: showHeader ? 90 : 0 }}
+                style={{ paddingTop: book?.type === 'pdf' ? 0 : (showHeader ? 90 : 0) }}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
             >
                 {book?.type === 'pdf' ? (
                     <PDFViewer
                         uri={book.uri}
+                        initialPage={book.lastReadPosition}
+                        scaleMode={pdfScaleMode}
                         isDarkMode={mode === 'dark'}
                         isOLEDMode={mode === 'oled'}
+                        onSingleTap={() => setShowHeader(prev => !prev)}
                         onPageChange={(page, pages) => {
                             onProgressChange(page, pages);
                         }}
@@ -448,6 +474,18 @@ export default function ReaderScreen() {
                             pointerEvents: 'none'
                         }}
                     />
+                )}
+
+                {/* PDF page indicator */}
+                {book?.type === 'pdf' && hasMeaningfulPageCount && (showHeader || pageIndicatorVisible) && (
+                    <View
+                        pointerEvents="none"
+                        className="absolute bottom-8 self-center z-10 px-4 py-1.5 rounded-full bg-black/70"
+                    >
+                        <Text className="text-white text-xs font-semibold">
+                            {currentPage} / {totalPages}
+                        </Text>
+                    </View>
                 )}
             </View>
         </View>

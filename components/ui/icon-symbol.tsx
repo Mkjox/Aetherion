@@ -38,6 +38,7 @@ const MAPPING = {
   'checkmark.circle': 'check-circle-outline',
   'checkmark': 'check',
   'trash': 'delete',
+  'aspectratio': 'aspect-ratio',
 } as IconMapping;
 
 /**

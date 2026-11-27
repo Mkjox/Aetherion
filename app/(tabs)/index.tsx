@@ -9,14 +9,11 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { router } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, Dimensions, FlatList, PermissionsAndroid, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, FlatList, PermissionsAndroid, Platform, Pressable, ScrollView, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const { width } = Dimensions.get('window');
-const COLUMN_COUNT = 2;
 const GAP = 16;
-const ITEM_WIDTH = (width - (GAP * (COLUMN_COUNT + 1))) / COLUMN_COUNT;
 
 // Helper to generate consistent gradients/colors based on string
 const getBookColor = (id: string) => {
@@ -458,6 +455,13 @@ export default function LibraryScreen() {
     );
   };
 
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const isLandscape = width > height;
+  const columnCount = isLandscape ? (width >= 900 ? 4 : 3) : 2;
+  const availableWidth = Math.max(0, width - insets.left - insets.right - 32);
+  const itemWidth = (availableWidth - GAP * (columnCount - 1)) / columnCount;
+
   const renderBook = ({ item }: { item: Book }) => {
     const [primaryColor, secondaryColor] = getBookColor(item.id);
     const progress = item.totalPageCount ? (item.lastReadPosition || 1) / item.totalPageCount : 0;
@@ -476,11 +480,11 @@ export default function LibraryScreen() {
           if (!isSelectMode) handleBookOptions(item);
         }}
         activeOpacity={0.7}
-        style={{ width: ITEM_WIDTH, marginBottom: GAP * 2 }}
+        style={{ width: itemWidth, marginBottom: GAP * 1.5 }}
       >
         <View
           style={{
-            height: ITEM_WIDTH * 1.5,
+            height: itemWidth * 1.45,
             backgroundColor: primaryColor,
             borderRadius: 24,
             marginBottom: 12,
@@ -551,7 +555,7 @@ export default function LibraryScreen() {
     <SafeAreaView className={`flex-1 ${isLight ? 'bg-gray-50' : 'bg-[#0a0a0a]'}`} edges={['top', 'left', 'right']}>
       <View className="flex-1 px-4">
         {/* Header */}
-        <View className="flex-row justify-between items-center py-6">
+        <View className={`flex-row justify-between items-center ${isLandscape ? 'py-3' : 'py-6'}`}>
           <Text className={`text-4xl font-black tracking-tighter ${isLight ? 'text-gray-900' : 'text-white'}`}>
             {isSelectMode ? `${selectedIds.size} Selected` : 'Library'}
           </Text>
@@ -600,7 +604,7 @@ export default function LibraryScreen() {
         </View>
 
         {/* Category Bar */}
-        <View className="mb-6 -mx-4">
+        <View className={`${isLandscape ? 'mb-3' : 'mb-6'} -mx-4`}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -646,10 +650,11 @@ export default function LibraryScreen() {
         </View>
 
         <FlatList
+          key={`grid-${columnCount}`}
           data={filteredBooks}
           keyExtractor={(item) => item.id}
           renderItem={renderBook}
-          numColumns={COLUMN_COUNT}
+          numColumns={columnCount}
           columnWrapperStyle={{ gap: GAP }}
           contentContainerStyle={{ paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}

@@ -122,7 +122,7 @@ export default function ModalScreen() {
               </TouchableOpacity>
 
               <View className="flex-1 items-center">
-                <Text style={{ fontSize: fontSize, fontFamily: fontFamily === 'monospace' ? 'monospace' : fontFamily === 'serif' ? 'serif' : 'System' }} className={`${isLight ? 'text-black' : 'text-white'} text-center`}>
+                <Text style={{ fontSize: fontSize, fontFamily: fontFamily === 'monospace' ? 'monospace' : fontFamily === 'serif' ? 'serif' : undefined }} className={`${isLight ? 'text-black' : 'text-white'} text-center`}>
                   Preview Text
                 </Text>
               </View>
