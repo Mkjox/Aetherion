@@ -34,11 +34,17 @@ const MAPPING = {
   'chevron.down': 'expand-more',
   'chevron.up': 'expand-less',
   'square.and.arrow.down': 'file-download',
+  'square.and.arrow.up': 'ios-share',
   'moon.fill': 'dark-mode',
   'checkmark.circle': 'check-circle-outline',
   'checkmark': 'check',
   'trash': 'delete',
   'aspectratio': 'aspect-ratio',
+  'list.bullet': 'format-list-bulleted',
+  'bookmark': 'bookmark-border',
+  'bookmark.fill': 'bookmark',
+  'sun.max.fill': 'wb-sunny',
+  'arrow.up.arrow.down': 'swap-vert',
 } as IconMapping;
 
 /**

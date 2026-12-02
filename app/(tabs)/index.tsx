@@ -3,13 +3,14 @@ import { ScannedFile, ScanResultsSheet } from '@/components/ScanResultsSheet';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Book, useBookStore } from '@/store/bookStore';
 import { useThemeStore } from '@/store/themeStore';
+import { extractBookMetadata } from '@/utils/coverExtractor';
 import Constants from 'expo-constants';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { router } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, FlatList, PermissionsAndroid, Platform, Pressable, ScrollView, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, FlatList, Image, Modal, PermissionsAndroid, Platform, Pressable, ScrollView, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import ReactNativeBlobUtil from 'react-native-blob-util';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -170,10 +171,36 @@ async function scanDirectoryForPDFs(
 }
 
 export default function LibraryScreen() {
-  const { mode } = useThemeStore();
-  const { books, addBook, removeBook, updateBookTags } = useBookStore();
+  const { mode, librarySort, setLibrarySort, categories, addCategory, removeCategory } = useThemeStore();
+  const { books, addBook, removeBook, updateBookTags, updateBookCover, updateBookMetadata } = useBookStore();
   const [isImporting, setIsImporting] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string>('All');
+  const [categoryModalVisible, setCategoryModalVisible] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const attemptedCoversRef = useRef<Set<string>>(new Set());
+
+  // Lazily extract covers for existing books that don't have one yet
+  useEffect(() => {
+    let cancelled = false;
+    const missing = books.filter(b => !b.coverUri && !attemptedCoversRef.current.has(b.id));
+    if (missing.length === 0) return;
+
+    (async () => {
+      for (const b of missing) {
+        if (cancelled) break;
+        attemptedCoversRef.current.add(b.id);
+        const metadata = await extractBookMetadata(b);
+        if (!cancelled) {
+          if (metadata.coverUri) updateBookCover(b.id, metadata.coverUri);
+          if (metadata.author) updateBookMetadata(b.id, { author: metadata.author });
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [books, updateBookCover, updateBookMetadata]);
 
   // Sheet State
   const [optionsBook, setOptionsBook] = useState<Book | null>(null);
@@ -192,21 +219,24 @@ export default function LibraryScreen() {
   // Derive unique tags from all books
   const allTags = useMemo(() => {
     const tags = new Set<string>();
+    categories.forEach(category => tags.add(category));
     books.forEach(book => {
       book.tags?.forEach(tag => tags.add(tag));
     });
-    // Ensure "Reading" and "Finished" are always there as defaults if books exist
-    if (books.length > 0) {
-      tags.add('Reading');
-      tags.add('Finished');
-    }
     return ['All', ...Array.from(tags).sort()];
-  }, [books]);
+  }, [books, categories]);
 
   const filteredBooks = useMemo(() => {
-    if (selectedTag === 'All') return books;
-    return books.filter(book => book.tags?.includes(selectedTag));
-  }, [books, selectedTag]);
+    const filtered = selectedTag === 'All'
+      ? [...books]
+      : books.filter(book => book.tags?.includes(selectedTag));
+    return filtered.sort((a, b) => {
+      if (librarySort === 'title') return a.name.localeCompare(b.name);
+      if (librarySort === 'extension') return a.type.localeCompare(b.type) || a.name.localeCompare(b.name);
+      if (librarySort === 'added') return (b.id.localeCompare(a.id));
+      return (b.lastReadAt || 0) - (a.lastReadAt || 0);
+    });
+  }, [books, selectedTag, librarySort]);
 
   const alreadyImportedNames = useMemo(() => {
     return new Set(books.map(b => b.name));
@@ -246,12 +276,18 @@ export default function LibraryScreen() {
         to: destPath,
       });
 
+      const bookId = timestamp.toString();
+      const bookType: 'pdf' | 'epub' = file.mimeType?.includes('epub') || file.name.endsWith('.epub') ? 'epub' : 'pdf';
+      const metadata = await extractBookMetadata({ id: bookId, uri: destPath, type: bookType });
+
       addBook({
-        id: timestamp.toString(),
+        id: bookId,
         uri: destPath,
         name: file.name.replace(/\.[^/.]+$/, ""),
-        type: file.mimeType?.includes('epub') || file.name.endsWith('.epub') ? 'epub' : 'pdf',
+        type: bookType,
         size: file.size,
+        author: metadata.author ?? undefined,
+        coverUri: metadata.coverUri ?? undefined,
         tags: ['Reading'], // Add default tag on import
       });
 
@@ -337,12 +373,16 @@ export default function LibraryScreen() {
         // Copy from the original location to our app's books directory
         await ReactNativeBlobUtil.fs.cp(file.path, destPath.replace('file://', ''));
 
+        const bookId = timestamp.toString();
+        const metadata = await extractBookMetadata({ id: bookId, uri: destPath, type: 'pdf' });
+
         addBook({
-          id: timestamp.toString(),
+          id: bookId,
           uri: destPath,
           name: nameWithoutExt,
           type: 'pdf',
           size: file.size,
+          coverUri: metadata.coverUri ?? undefined,
           tags: ['Reading'],
         });
 
@@ -497,11 +537,20 @@ export default function LibraryScreen() {
           }}
           className="shadow-xl"
         >
-          {/* Subtle patterns for premium feel */}
-          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.1)' }} />
-          <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '40%', backgroundColor: secondaryColor, opacity: 0.6 }} />
-
-          <Text className="text-6xl font-serif text-white opacity-90 font-black">{item.name.charAt(0).toUpperCase()}</Text>
+          {item.coverUri ? (
+            <Image
+              source={{ uri: item.coverUri }}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+            />
+          ) : (
+            <>
+              {/* Subtle patterns for fallback cover */}
+              <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.1)' }} />
+              <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '40%', backgroundColor: secondaryColor, opacity: 0.6 }} />
+              <Text className="text-6xl font-serif text-white opacity-90 font-black">{item.name.charAt(0).toUpperCase()}</Text>
+            </>
+          )}
 
           {/* Progress bar */}
           {progress > 0 && (
@@ -542,6 +591,11 @@ export default function LibraryScreen() {
         <Text className={`font-bold text-base leading-tight mb-1 ${mode === 'light' ? 'text-gray-900' : 'text-gray-100'}`} numberOfLines={2}>
           {item.name}
         </Text>
+        {item.author ? (
+          <Text className={`text-xs mb-1 ${mode === 'light' ? 'text-gray-500' : 'text-gray-400'}`} numberOfLines={1}>
+            {item.author}
+          </Text>
+        ) : null}
         <Text className={`text-xs font-semibold ${mode === 'light' ? 'text-gray-400' : 'text-gray-500'}`}>
           {item.type === 'epub' ? 'EPUB' : 'PDF'} • {(item.size || 0) > 1024 * 1024 ? `${((item.size || 0) / (1024 * 1024)).toFixed(1)} MB` : `${((item.size || 0) / 1024).toFixed(0)} KB`}
         </Text>
@@ -550,6 +604,7 @@ export default function LibraryScreen() {
   };
 
   const isLight = mode === 'light';
+  const managedBook = optionsBook ? books.find(book => book.id === optionsBook.id) : null;
 
   return (
     <SafeAreaView className={`flex-1 ${isLight ? 'bg-gray-50' : 'bg-[#0a0a0a]'}`} edges={['top', 'left', 'right']}>
@@ -560,6 +615,33 @@ export default function LibraryScreen() {
             {isSelectMode ? `${selectedIds.size} Selected` : 'Library'}
           </Text>
           <View className="flex-row" style={{ gap: 10 }}>
+            {!isSelectMode && (
+              <TouchableOpacity
+                onPress={() => {
+                  const next = librarySort === 'recent'
+                    ? 'added'
+                    : librarySort === 'added'
+                      ? 'title'
+                      : librarySort === 'title'
+                        ? 'extension'
+                        : 'recent';
+                  setLibrarySort(next);
+                }}
+                accessibilityLabel={`Sort: ${librarySort}`}
+                className={`h-12 px-3 rounded-2xl justify-center items-center ${isLight ? 'bg-white shadow-sm' : 'bg-white/10'}`}
+              >
+                <Text className={`text-xs font-bold ${isLight ? 'text-gray-700' : 'text-gray-200'}`}>
+                  {librarySort === 'recent'
+                    ? 'Recent'
+                    : librarySort === 'added'
+                      ? 'Added'
+                      : librarySort === 'title'
+                        ? 'Title'
+                        : 'Type'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
             {/* Select Mode Toggle */}
             <TouchableOpacity
               onPress={toggleSelectMode}
@@ -646,6 +728,21 @@ export default function LibraryScreen() {
                 </Pressable>
               );
             })}
+            <Pressable
+              onPress={() => setCategoryModalVisible(true)}
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: isLight ? '#e5e7eb' : 'transparent',
+                backgroundColor: isLight ? '#fff' : 'rgba(255,255,255,0.05)',
+              }}
+            >
+              <Text style={{ fontWeight: 'bold', fontSize: 14, color: isLight ? '#4b5563' : '#9ca3af' }}>
+                + Manage
+              </Text>
+            </Pressable>
           </ScrollView>
         </View>
 
@@ -672,6 +769,76 @@ export default function LibraryScreen() {
         />
       </View>
 
+      <Modal
+        visible={categoryModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCategoryModalVisible(false)}
+      >
+        <View className="flex-1 justify-end bg-black/40">
+          <View className={`rounded-t-3xl p-5 ${isLight ? 'bg-white' : 'bg-[#111111]'}`}>
+            <Text className={`text-xl font-bold mb-4 ${isLight ? 'text-black' : 'text-white'}`}>
+              Manage Categories
+            </Text>
+            <View className="flex-row gap-2 mb-4">
+              <TextInput
+                value={newCategoryName}
+                onChangeText={setNewCategoryName}
+                placeholder="New category"
+                placeholderTextColor="#9CA3AF"
+                className={`flex-1 px-4 py-3 rounded-xl ${isLight ? 'bg-gray-100 text-black' : 'bg-gray-900 text-white'}`}
+                onSubmitEditing={() => {
+                  const name = newCategoryName.trim();
+                  if (name) addCategory(name);
+                  setNewCategoryName('');
+                }}
+              />
+              <TouchableOpacity
+                onPress={() => {
+                  const name = newCategoryName.trim();
+                  if (name) addCategory(name);
+                  setNewCategoryName('');
+                }}
+                className="px-5 py-3 rounded-xl bg-indigo-500 justify-center"
+              >
+                <Text className="text-white font-bold">Add</Text>
+              </TouchableOpacity>
+            </View>
+            {categories.map(category => (
+              <TouchableOpacity
+                key={category}
+                onPress={() => {
+                  if (!managedBook) return;
+                  const current = managedBook.tags || [];
+                  updateBookTags(
+                    managedBook.id,
+                    current.includes(category)
+                      ? current.filter(tag => tag !== category)
+                      : [...current, category]
+                  );
+                }}
+                className={`mb-2 px-4 py-3 rounded-xl flex-row items-center justify-between ${managedBook?.tags?.includes(category) ? 'bg-indigo-500' : (isLight ? 'bg-gray-100' : 'bg-gray-900')}`}
+              >
+                <Text className={`font-semibold ${managedBook?.tags?.includes(category) ? 'text-white' : (isLight ? 'text-black' : 'text-white')}`}>{category}</Text>
+                {managedBook ? (
+                  <IconSymbol name={managedBook.tags?.includes(category) ? 'checkmark' : 'plus'} size={18} color={managedBook.tags?.includes(category) ? '#fff' : (isLight ? '#4B5563' : '#9CA3AF')} />
+                ) : category !== 'Reading' && category !== 'Finished' ? (
+                  <TouchableOpacity onPress={() => removeCategory(category)} className="p-1">
+                    <IconSymbol name="trash" size={18} color="#EF4444" />
+                  </TouchableOpacity>
+                ) : null}
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              onPress={() => setCategoryModalVisible(false)}
+              className={`mt-3 py-3 rounded-xl ${isLight ? 'bg-gray-200' : 'bg-gray-800'}`}
+            >
+              <Text className={`text-center font-bold ${isLight ? 'text-black' : 'text-white'}`}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       <BookOptionsSheet
         book={optionsBook}
         isVisible={isOptionsVisible}
@@ -684,8 +851,7 @@ export default function LibraryScreen() {
         }}
         onManageTags={() => {
           setIsOptionsVisible(false);
-          // Future feature: tag management
-          Alert.alert('Coming Soon', 'Tag management will be available in a future update.');
+          setCategoryModalVisible(true);
         }}
       />
 

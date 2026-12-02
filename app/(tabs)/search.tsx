@@ -3,7 +3,7 @@ import { Book, useBookStore } from '@/store/bookStore';
 import { useThemeStore } from '@/store/themeStore';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Dimensions, FlatList, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Dimensions, FlatList, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const { width } = Dimensions.get('window');
@@ -58,9 +58,19 @@ export default function SearchScreen() {
                     }}
                     className="shadow-lg"
                 >
-                    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.1)' }} />
-                    <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '40%', backgroundColor: secondaryColor, opacity: 0.6 }} />
-                    <Text className="text-6xl font-serif text-white opacity-90 font-bold">{item.name.charAt(0).toUpperCase()}</Text>
+                    {item.coverUri ? (
+                        <Image
+                            source={{ uri: item.coverUri }}
+                            style={{ width: '100%', height: '100%' }}
+                            resizeMode="cover"
+                        />
+                    ) : (
+                        <>
+                            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.1)' }} />
+                            <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '40%', backgroundColor: secondaryColor, opacity: 0.6 }} />
+                            <Text className="text-6xl font-serif text-white opacity-90 font-bold">{item.name.charAt(0).toUpperCase()}</Text>
+                        </>
+                    )}
                     
                     {progress > 0 && (
                         <View className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/20">

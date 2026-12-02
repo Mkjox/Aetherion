@@ -4,7 +4,11 @@ import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { FontFamily, ThemeMode, useThemeStore } from '../store/themeStore';
 
 export default function ModalScreen() {
-  const { mode, fontSize, fontFamily, pdfNightMode, overlayMode, setMode, setFontSize, setFontFamily, setPdfNightMode, setOverlayMode } = useThemeStore();
+  const {
+    mode, fontSize, fontFamily, lineHeight, pageMargin, textAlign, keepAwake, pdfNightMode, overlayMode,
+    setMode, setFontSize, setFontFamily, setLineHeight, setPageMargin, setTextAlign, setKeepAwake,
+    setPdfNightMode, setOverlayMode,
+  } = useThemeStore();
   const isLight = mode === 'light';
   const isOLED = mode === 'oled';
 
@@ -40,6 +44,60 @@ export default function ModalScreen() {
                 </Text>
               </TouchableOpacity>
             ))}
+          </View>
+
+          {/* Line Height */}
+          <View className="mt-6">
+            <View className="flex-row justify-between mb-3">
+              <Text className={`text-base font-medium ${isLight ? 'text-gray-900' : 'text-white'}`}>Line Height</Text>
+              <Text className="text-sm text-gray-500">{lineHeight.toFixed(1)}</Text>
+            </View>
+            <View className={`flex-row rounded-xl p-1 ${isLight ? 'bg-gray-200' : 'bg-gray-900'}`}>
+              {[1.2, 1.5, 1.8, 2.0].map(value => (
+                <TouchableOpacity
+                  key={value}
+                  onPress={() => setLineHeight(value)}
+                  className={`flex-1 py-2 rounded-lg ${lineHeight === value ? (isLight ? 'bg-white' : 'bg-gray-800') : ''}`}
+                >
+                  <Text className={`text-center font-semibold ${lineHeight === value ? (isLight ? 'text-black' : 'text-white') : 'text-gray-500'}`}>{value.toFixed(1)}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
+          {/* Page Margin */}
+          <View className="mt-6">
+            <View className="flex-row justify-between mb-3">
+              <Text className={`text-base font-medium ${isLight ? 'text-gray-900' : 'text-white'}`}>Side Margin</Text>
+              <Text className="text-sm text-gray-500">{pageMargin}px</Text>
+            </View>
+            <View className={`flex-row rounded-xl p-1 ${isLight ? 'bg-gray-200' : 'bg-gray-900'}`}>
+              {[8, 20, 32, 48].map(value => (
+                <TouchableOpacity
+                  key={value}
+                  onPress={() => setPageMargin(value)}
+                  className={`flex-1 py-2 rounded-lg ${pageMargin === value ? (isLight ? 'bg-white' : 'bg-gray-800') : ''}`}
+                >
+                  <Text className={`text-center font-semibold ${pageMargin === value ? (isLight ? 'text-black' : 'text-white') : 'text-gray-500'}`}>{value}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
+          {/* Text Alignment */}
+          <View className="mt-6">
+            <Text className={`text-base font-medium mb-3 ${isLight ? 'text-gray-900' : 'text-white'}`}>Text Alignment</Text>
+            <View className={`flex-row rounded-xl p-1 ${isLight ? 'bg-gray-200' : 'bg-gray-900'}`}>
+              {(['left', 'justify'] as const).map(value => (
+                <TouchableOpacity
+                  key={value}
+                  onPress={() => setTextAlign(value)}
+                  className={`flex-1 py-2 rounded-lg ${textAlign === value ? (isLight ? 'bg-white' : 'bg-gray-800') : ''}`}
+                >
+                  <Text className={`text-center font-semibold capitalize ${textAlign === value ? (isLight ? 'text-black' : 'text-white') : 'text-gray-500'}`}>{value}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
         </View>
 
@@ -83,6 +141,21 @@ export default function ModalScreen() {
                 ))}
             </View>
         </View>
+
+        {/* Reading Behavior */}
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => setKeepAwake(!keepAwake)}
+          className={`mb-8 flex-row items-center justify-between p-4 rounded-2xl ${isLight ? 'bg-white' : isOLED ? 'bg-gray-950' : 'bg-gray-900'}`}
+        >
+          <View>
+            <Text className={`text-base font-bold ${isLight ? 'text-gray-900' : 'text-white'}`}>Keep Screen Awake</Text>
+            <Text className="text-[11px] font-medium text-gray-500">While the reader is open</Text>
+          </View>
+          <View className={`w-12 h-6.5 rounded-full px-1 justify-center ${keepAwake ? 'bg-indigo-600 items-end' : 'bg-gray-300 items-start'}`}>
+            <View className="w-4.5 h-4.5 rounded-full bg-white" />
+          </View>
+        </TouchableOpacity>
 
         {/* Typography Section (existing) */}
         <View className="mb-8">
